@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* As cores da carteira: viram classes como bg-couro, text-dourado, border-roxo... */
+@theme {
+  --color-couro-escuro: #2B1A12;
+  --color-couro: #4A2E1F;
+  --color-couro-claro: #6B4430;
+  --color-dourado: #D4A64A;
+  --color-dourado-claro: #F1D08A;
+  --color-roxo: #7B4BB7;
+  --color-creme: #F5E9D7;
+  --color-perigo: #E5674F;
+}
+
+/* Fundo da página inteira: degradê de couro + moedinhas e carteiras desenhadas (um SVG que se repete).
+   Letra: Baloo 2, arredondada e divertida (vem do pacote @fontsource/baloo-2, importado no main.tsx). */
+body {
+  background-color: var(--color-couro-escuro);
+  color: var(--color-creme);
+  -webkit-tap-highlight-color: transparent;
+  font-family: 'Baloo 2', system-ui, sans-serif;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cg stroke='%23E8C77A' fill='none' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' opacity='.16'%3E%3Cg transform='translate(34 40) rotate(-14)'%3E%3Ccircle r='16'/%3E%3Cpath d='M0-10v20M5-5.5h-6a3 3 0 0 0 0 5.5h2a3 3 0 0 1 0 5.5h-6'/%3E%3C/g%3E%3Cg transform='translate(160 58) rotate(10)'%3E%3Crect x='-24' y='-16' width='48' height='32' rx='7'/%3E%3Cpath d='M24-4h-10a6 6 0 0 0 0 12h10'/%3E%3C/g%3E%3Cg transform='translate(96 132)'%3E%3Cpath d='M0-10l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'/%3E%3C/g%3E%3Cg transform='translate(196 170) rotate(18)'%3E%3Ccircle r='12'/%3E%3Ccircle r='7'/%3E%3C/g%3E%3Cg transform='translate(52 196) rotate(-8)'%3E%3Crect x='-22' y='-12' width='44' height='24' rx='4'/%3E%3Ccircle r='6'/%3E%3C/g%3E%3Cg transform='translate(140 214)'%3E%3Cpath d='M-6 0h12M0-6v12'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E"), linear-gradient(165deg, #3D2417 0%, #241510 55%, #2C1838 100%);
+  background-attachment: fixed;
+}
+#root { position: relative; }
+button, input, select { font-family: inherit; }
+
+input[type="date"] {
+  color-scheme: dark;
+}
+
+/* Pop-ups entrando de baixo (tutorial, convite) e aviso entrando de cima */
+@keyframes entra-de-baixo { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes entra-de-cima { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+.entra-de-baixo { animation: entra-de-baixo 0.22s ease-out; }
+.entra-de-cima { animation: entra-de-cima 0.2s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .entra-de-baixo, .entra-de-cima { animation: none; }
+}
