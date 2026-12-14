@@ -4,6 +4,7 @@ import type { Membro, Usuario } from '../lib/tipos'
 import { ligarSons, sonsLigados } from '../lib/aparelho'
 import { estadoDoSom, tocar } from '../lib/sons'
 import InstalarApp from '../componentes/InstalarApp'
+import FaceId from '../componentes/FaceId'
 
 type Props = {
   usuario: Usuario
@@ -120,6 +121,8 @@ export default function Conta({ usuario, membros, onCriarConvite, onSairDaCartei
       </section>
 
       <InstalarApp />
+
+      <FaceId />
 
       {/* Ajustes */}
       <section className="bg-couro rounded-3xl p-5 flex flex-col gap-4">

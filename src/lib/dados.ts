@@ -36,6 +36,13 @@ export type Servico = {
   esqueciSenha(email: string): Promise<void>
   trocarSenha(nova: string): Promise<void>
 
+  // Face ID / digital (passkey): depois de ativar, entra sem senha
+  faceIdDisponivel(): boolean
+  ativarFaceId(): Promise<void>
+  entrarComFaceId(): Promise<void>
+  listarFaceIds(): Promise<{ id: string; nome: string; criadoEm: string }[]>
+  removerFaceId(id: string): Promise<void>
+
   abrirCarteira(nome: string): Promise<Carteira>
   ouvirCarteira(carteiraId: string, aoMudar: (m: Mudanca) => void): () => void
 
@@ -87,6 +94,9 @@ function traduzir(erro: AuthError | { message: string } | null): never {
     [/failed to fetch|network/i, 'Sem conexão com o servidor. Confira sua internet.'],
     [/jwt expired|session.*missing/i, 'Sua sessão expirou. Entre de novo.'],
     [/row-level security|permission denied/i, 'Você não tem permissão pra mexer nisso.'],
+    [/not allowed|timed out|abort|cancel/i, 'Cancelado. Tente de novo quando quiser.'],
+    [/passkey.*(disabled|not enabled)|webauthn.*(disabled|not enabled)|feature.*disabled/i, 'O Face ID ainda não foi ligado no Supabase (Authentication → Passkeys).'],
+    [/rp ?id|relying party|origin/i, 'O Face ID só funciona no endereço do site configurado no Supabase (não no localhost).'],
   ]
   throw new Error(mapa.find(([re]) => re.test(m))?.[1] ?? m)
 }
@@ -215,6 +225,28 @@ function criarSupabase(url: string, chave: string): Servico {
     },
     async trocarSenha(nova) {
       const { error } = await sb.auth.updateUser({ password: nova })
+      if (error) traduzir(error)
+    },
+
+    // ----- Face ID / digital (passkey) -----
+    faceIdDisponivel() {
+      return typeof window !== 'undefined' && 'PublicKeyCredential' in window
+    },
+    async ativarFaceId() {
+      const { error } = await sb.auth.registerPasskey()
+      if (error) traduzir(error)
+    },
+    async entrarComFaceId() {
+      const { error } = await sb.auth.signInWithPasskey()
+      if (error) traduzir(error)
+    },
+    async listarFaceIds() {
+      const { data, error } = await sb.auth.passkey.list()
+      if (error) traduzir(error)
+      return (data ?? []).map(p => ({ id: p.id, nome: p.friendly_name || 'Este aparelho', criadoEm: p.created_at }))
+    },
+    async removerFaceId(id) {
+      const { error } = await sb.auth.passkey.delete({ passkeyId: id })
       if (error) traduzir(error)
     },
 
@@ -490,6 +522,12 @@ function criarDemo(): Servico {
       if (!u) throw new Error('Sua sessão expirou. Entre de novo.')
       u.senhaHash = await hash(u.id + nova); salvar()
     },
+
+    faceIdDisponivel: () => false, // no modo demonstração não tem
+    async ativarFaceId() { semCasal() },
+    async entrarComFaceId() { semCasal() },
+    async listarFaceIds() { return [] },
+    async removerFaceId() { semCasal() },
 
     async abrirCarteira(nome) {
       const eu = atual()

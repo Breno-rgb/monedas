@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { dados } from '../lib/dados'
 import { marcarTutorialPendente } from '../lib/aparelho'
 import { tocar } from '../lib/sons'
+import { ehIphone } from '../lib/instalar'
 
 type Modo = 'entrar' | 'cadastrar' | 'esqueci'
 
@@ -51,6 +52,20 @@ export function Entrar({ quemConvidou, recado }: Props) {
         tocar('email-enviado')
         setOk('Pronto! Se esse e-mail tiver conta, chegou um link pra criar uma senha nova. Olhe também o spam.')
       }
+    } catch (falha) {
+      setErro((falha as Error).message)
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  // Face ID / digital: só funciona depois de ativar em Conta (uma vez por celular)
+  async function entrarComFaceId() {
+    setErro('')
+    setEnviando(true)
+    try {
+      await dados.entrarComFaceId()
+      tocar('ziper-login')
     } catch (falha) {
       setErro((falha as Error).message)
     } finally {
@@ -111,6 +126,12 @@ export function Entrar({ quemConvidou, recado }: Props) {
           <button disabled={enviando} className="bg-roxo rounded-xl py-3 font-bold disabled:opacity-60">
             {enviando ? 'Aguarde…' : modo === 'esqueci' ? 'Mandar link pro e-mail' : titulo}
           </button>
+
+          {modo === 'entrar' && dados.faceIdDisponivel() && (
+            <button type="button" onClick={entrarComFaceId} disabled={enviando} className="bg-couro-claro rounded-xl py-3 font-bold disabled:opacity-60">
+              🔐 Entrar com {ehIphone() ? 'Face ID' : 'digital / rosto'}
+            </button>
+          )}
 
           <div className="flex justify-between text-sm text-creme/70 pt-1">
             {modo === 'entrar' ? (

@@ -78,3 +78,16 @@ O e-mail que vem com o Supabase só manda mensagem pra quem é do seu time. Pra 
 
 - O plano grátis do Supabase **pausa o projeto depois de 7 dias sem uso**. Se pausar, é só entrar no site do Supabase e clicar em **Restore**.
 - Os gastos que estavam no celular (versão antiga) vão sozinhos pra conta no primeiro login.
+
+## 7. Entrar com Face ID / digital (passkey, beta do Supabase)
+
+1. No Supabase: **Authentication → Passkeys** → ligue **Enable Passkey authentication**:
+   - Relying Party Display Name: `Monedas`
+   - Relying Party ID: `monedas-umber.vercel.app` (sem https, sem barra)
+   - Relying Party Origins: `https://monedas-umber.vercel.app`
+2. Clique em **Save**.
+3. No celular, entre no app com e-mail e senha.
+4. Vá em **Conta → Ativar Face ID neste celular**.
+5. Da próxima vez, use **"Entrar com Face ID"** na tela de entrar.
+
+⚠️ Se um dia trocar o endereço do site (domínio próprio), quem ativou vai precisar ativar de novo.
