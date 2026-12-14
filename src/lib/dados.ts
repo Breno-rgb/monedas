@@ -8,14 +8,14 @@
 // (as regras RLS do supabase/schema.sql), não este arquivo.
 
 import { createClient, type AuthError, type User } from '@supabase/supabase-js'
-import type { Carteira, Categoria, Gasto, Membro, NovoGasto, Usuario } from './tipos'
+import type { Carteira, Categoria, Entrada, Fechamento, Gasto, Membro, NovaEntrada, NovoGasto, Usuario } from './tipos'
 import { CATEGORIAS_PADRAO } from './categorias'
 
 export type EventoDeSessao = 'entrou' | 'saiu' | 'recuperar-senha'
 
 // Aviso de "alguém mexeu na carteira" (chega em tempo real)
 export type Mudanca = {
-  tabela: 'gastos' | 'categorias' | 'membros'
+  tabela: 'gastos' | 'entradas' | 'categorias' | 'membros' | 'fechamentos'
   tipo: 'INSERT' | 'UPDATE' | 'DELETE'
   id?: string // no DELETE só vem o id
   criadoPor?: string | null
@@ -41,6 +41,11 @@ export type Servico = {
   mudarLimite(categoriaId: string, limite: number): Promise<void>
   criarCategoria(carteiraId: string, c: { nome: string; limite: number; cor: string }): Promise<Categoria>
   apagarCategoria(id: string, moverGastosPara: string): Promise<void>
+
+  anotarEntrada(carteiraId: string, nova: NovaEntrada): Promise<Entrada>
+  apagarEntrada(id: string): Promise<void>
+  pararEntrada(id: string, aPartirDe: string): Promise<void> // fixa: para de entrar a partir desse mês
+  fecharMes(carteiraId: string, mes: string, guardado: number): Promise<void> // resposta do pop-up
 
   criarConvite(carteiraId: string): Promise<string>
   verConvite(codigo: string): Promise<string | null>
@@ -85,6 +90,9 @@ type LinhaGasto = {
   criado_por: string | null; grupo: string | null; parcela: number | null; parcelas: number | null
 }
 type LinhaCategoria = { id: string; nome: string; limite: number | string; cor: string; fixa: boolean }
+type LinhaEntrada = {
+  id: string; descricao: string; valor: number | string; data: string; fixa: boolean; para_em: string | null; criado_por: string | null
+}
 
 const gastoDoBanco = (r: LinhaGasto): Gasto => ({
   id: r.id, descricao: r.descricao, valor: Number(r.valor), categoriaId: r.categoria_id, data: r.data,
@@ -92,6 +100,9 @@ const gastoDoBanco = (r: LinhaGasto): Gasto => ({
 })
 const categoriaDoBanco = (r: LinhaCategoria): Categoria => ({
   id: r.id, nome: r.nome, limite: Number(r.limite), cor: r.cor, fixa: r.fixa,
+})
+const entradaDoBanco = (r: LinhaEntrada): Entrada => ({
+  id: r.id, descricao: r.descricao, valor: Number(r.valor), data: r.data, fixa: r.fixa, paraEm: r.para_em, criadoPor: r.criado_por,
 })
 
 function criarSupabase(url: string, chave: string): Servico {
@@ -107,13 +118,13 @@ function criarSupabase(url: string, chave: string): Servico {
   }
 
   // O Supabase entrega no máximo 1000 linhas por vez: busca de 1000 em 1000.
-  async function todosOsGastos(carteiraId: string) {
-    const lista: Gasto[] = []
+  async function buscarTudo<L, T>(tabela: string, carteiraId: string, converter: (linha: L) => T) {
+    const lista: T[] = []
     for (let de = 0; ; de += 1000) {
-      const { data, error } = await sb.from('gastos').select('*').eq('carteira_id', carteiraId)
+      const { data, error } = await sb.from(tabela).select('*').eq('carteira_id', carteiraId)
         .order('data').order('criado_em').range(de, de + 999)
       if (error) traduzir(error)
-      lista.push(...(data as LinhaGasto[]).map(gastoDoBanco))
+      lista.push(...(data as L[]).map(converter))
       if (data.length < 1000) return lista
     }
   }
@@ -165,11 +176,14 @@ function criarSupabase(url: string, chave: string): Servico {
     async abrirCarteira(nome) {
       const { data: id, error } = await sb.rpc('minha_carteira', { p_nome: nome })
       if (error) traduzir(error)
-      const [membros, categorias, gastos] = await Promise.all([
+      const [membros, categorias, gastos, entradas, fechamentos] = await Promise.all([
         sb.from('membros').select('usuario_id, nome').eq('carteira_id', id).order('entrou_em'),
         sb.from('categorias').select('*').eq('carteira_id', id).order('ordem').order('nome'),
-        todosOsGastos(id),
+        buscarTudo('gastos', id, gastoDoBanco),
+        buscarTudo('entradas', id, entradaDoBanco),
+        sb.from('fechamentos').select('mes, guardado').eq('carteira_id', id),
       ])
+      if (fechamentos.error) traduzir(fechamentos.error)
       if (membros.error) traduzir(membros.error)
       if (categorias.error) traduzir(categorias.error)
       return {
@@ -177,6 +191,8 @@ function criarSupabase(url: string, chave: string): Servico {
         membros: membros.data.map((m): Membro => ({ usuarioId: m.usuario_id, nome: m.nome })),
         categorias: (categorias.data as LinhaCategoria[]).map(categoriaDoBanco),
         gastos,
+        entradas,
+        fechamentos: fechamentos.data.map((f): Fechamento => ({ mes: f.mes, guardado: Number(f.guardado) })),
       }
     },
 
@@ -184,7 +200,7 @@ function criarSupabase(url: string, chave: string): Servico {
     ouvirCarteira(carteiraId, aoMudar) {
       const filtro = `carteira_id=eq.${carteiraId}`
       const canal = sb.channel(`carteira-${carteiraId}`)
-      for (const tabela of ['gastos', 'categorias', 'membros'] as const) {
+      for (const tabela of ['gastos', 'entradas', 'categorias', 'membros', 'fechamentos'] as const) {
         for (const tipo of ['INSERT', 'UPDATE'] as const) {
           canal.on('postgres_changes', { event: tipo, schema: 'public', table: tabela, filter: filtro }, p => {
             const novo = p.new as { id?: string; criado_por?: string | null; descricao?: string }
@@ -194,6 +210,7 @@ function criarSupabase(url: string, chave: string): Servico {
         // DELETE não aceita filtro: chega só o id, e o App confere se era desta carteira
         canal.on('postgres_changes', { event: 'DELETE', schema: 'public', table: tabela }, p => {
           const velho = p.old as { id?: string; carteira_id?: string }
+          if (tabela === 'fechamentos') return // fechamento não é apagado
           if (tabela === 'membros' && velho.carteira_id !== carteiraId) return
           aoMudar({ tabela, tipo: 'DELETE', id: velho.id })
         })
@@ -232,6 +249,29 @@ function criarSupabase(url: string, chave: string): Servico {
       const mover = await sb.from('gastos').update({ categoria_id: moverGastosPara }).eq('categoria_id', id)
       if (mover.error) traduzir(mover.error)
       const { error } = await sb.from('categorias').delete().eq('id', id)
+      if (error) traduzir(error)
+    },
+
+    // ----- entradas -----
+    async anotarEntrada(carteiraId, nova) {
+      const { data, error } = await sb.from('entradas')
+        .insert({ ...nova, carteira_id: carteiraId, criado_por: await idAtual() }).select().single()
+      if (error) traduzir(error)
+      return entradaDoBanco(data as LinhaEntrada)
+    },
+    async apagarEntrada(id) {
+      const { error } = await sb.from('entradas').delete().eq('id', id)
+      if (error) traduzir(error)
+    },
+    async pararEntrada(id, aPartirDe) {
+      const { error } = await sb.from('entradas').update({ para_em: aPartirDe }).eq('id', id)
+      if (error) traduzir(error)
+    },
+
+    async fecharMes(carteiraId, mes, guardado) {
+      // upsert = cria, ou atualiza se o mês já tinha resposta
+      const { error } = await sb.from('fechamentos')
+        .upsert({ carteira_id: carteiraId, mes, guardado, decidido_por: await idAtual(), decidido_em: new Date().toISOString() })
       if (error) traduzir(error)
     },
 
@@ -338,7 +378,11 @@ function criarDemo(): Servico {
         membros: [{ usuarioId: eu.id, nome: nome || eu.nome }],
         categorias: CATEGORIAS_PADRAO.map(c => ({ ...c, id: crypto.randomUUID() })),
         gastos: [],
+        entradas: [],
+        fechamentos: [],
       }
+      banco.carteiras[eu.id].entradas ??= [] // carteira de demonstração criada antes das entradas
+      banco.carteiras[eu.id].fechamentos ??= []
       salvar()
       return structuredClone(banco.carteiras[eu.id])
     },
@@ -373,12 +417,51 @@ function criarDemo(): Servico {
       salvar()
     },
 
+    async anotarEntrada(carteiraId, nova) {
+      const entrada = { ...nova, id: crypto.randomUUID(), paraEm: null, criadoPor: banco.sessao }
+      carteiraPorId(carteiraId).entradas.push(entrada); salvar()
+      return entrada
+    },
+    async apagarEntrada(id) {
+      for (const c of Object.values(banco.carteiras)) c.entradas = c.entradas.filter(e => e.id !== id)
+      salvar()
+    },
+    async pararEntrada(id, aPartirDe) {
+      for (const c of Object.values(banco.carteiras)) c.entradas.forEach(e => { if (e.id === id) e.paraEm = aPartirDe })
+      salvar()
+    },
+
+    async fecharMes(carteiraId, mes, guardado) {
+      const c = carteiraPorId(carteiraId)
+      c.fechamentos = [...c.fechamentos.filter(f => f.mes !== mes), { mes, guardado }]
+      salvar()
+    },
+
     criarConvite: semCasal,
     async verConvite() { return null },
     aceitarConvite: semCasal,
     sairDaCarteira: semCasal,
   }
 }
+
+// ---------- recado que volta no link do e-mail ----------
+// Quem clica no link do e-mail (confirmar conta, recuperar senha) volta pro app com um
+// recado no endereço: "#error=..." quando o link venceu, "type=signup" quando confirmou.
+// Lê ANTES de criar o Supabase, que mexe nesse endereço.
+export type Recado = { erro: boolean; texto: string }
+
+function lerRecadoDoLink(): Recado | null {
+  const p = new URLSearchParams(`${window.location.hash.slice(1)}&${window.location.search.slice(1)}`)
+  if (p.get('error') || p.get('error_code')) {
+    // limpa o erro do endereço, mas mantém um convite se tiver
+    const convite = p.get('convite')
+    window.history.replaceState(null, '', window.location.pathname + (convite ? `?convite=${convite}` : ''))
+    return { erro: true, texto: 'Esse link venceu ou já foi usado. Se você já confirmou a conta, é só entrar aqui. Esqueceu a senha? Peça um link novo.' }
+  }
+  if (p.get('type') === 'signup') return { erro: false, texto: 'Conta confirmada! Bem-vindo à Monedas 🎉' }
+  return null
+}
+export const recadoDoLink = lerRecadoDoLink()
 
 // ---------- escolhe qual dos dois usar ----------
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined

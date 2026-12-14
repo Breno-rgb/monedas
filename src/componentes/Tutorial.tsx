@@ -14,18 +14,23 @@ const PASSOS: Passo[] = [
   },
   {
     tela: 'inicio',
-    titulo: 'Quanto ainda dá pra gastar',
-    texto: 'O número grande é o que sobra no mês. Embaixo aparece quanto dá pra gastar por dia até o mês acabar, e como está cada categoria.',
+    titulo: 'Quanto dinheiro vocês têm',
+    texto: 'O número grande é o que vocês têm agora: o que entrou, menos o que saiu. No mês novo, o app pergunta o que aconteceu com o que sobrou (ou faltou).',
+  },
+  {
+    tela: 'entradas',
+    titulo: 'Anote o que entrou 💰',
+    texto: 'Salário, corrida, freela, Pix… Recebe fixo? Marque "Entra todo mês" e ela entra sozinha. Recebe variado? Anote cada entrada quando cair.',
   },
   {
     tela: 'gastos',
     titulo: 'Anote cada gasto',
-    texto: 'Coloque com o quê, quanto, o dia e a categoria. Comprou parcelado? Marque "Parcelado", escolha 12x e a parcela entra sozinha em cada mês.',
+    texto: 'Coloque com o quê, quanto, o dia e a categoria (escolha uma ou crie uma nova ali mesmo). Comprou parcelado? Marque "Parcelado" e a parcela entra sozinha em cada mês.',
   },
   {
     tela: 'categorias',
-    titulo: 'Seus limites',
-    texto: 'Cada categoria tem um limite por mês. A soma deles é quanto você pode gastar. A pizza mostra pra onde o dinheiro está indo.',
+    titulo: 'Pra onde foi o dinheiro',
+    texto: 'A pizza mostra quanto foi pra cada categoria no mês: Mercado, Moto, Lazer… Assim fica fácil ver onde dá pra economizar.',
   },
   {
     tela: 'conta',

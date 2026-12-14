@@ -9,10 +9,13 @@ type Modo = 'entrar' | 'cadastrar' | 'esqueci'
 
 const campo = 'bg-couro-claro rounded-xl px-4 py-3 placeholder:text-creme/50 w-full'
 
-type Props = { quemConvidou: string | null } // nome de quem mandou o convite, se veio por link
+type Props = {
+  quemConvidou: string | null // nome de quem mandou o convite, se veio por link
+  recado: string | null // aviso quando o link do e-mail venceu
+}
 
-export function Entrar({ quemConvidou }: Props) {
-  const [modo, setModo] = useState<Modo>(quemConvidou ? 'cadastrar' : 'entrar')
+export function Entrar({ quemConvidou, recado }: Props) {
+  const [modo, setModo] = useState<Modo>(quemConvidou && !recado ? 'cadastrar' : 'entrar')
   const [nome, setNome] = useState('')
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
@@ -67,6 +70,12 @@ export function Entrar({ quemConvidou }: Props) {
           </h1>
           <p className="text-creme/70 mt-1">Quanto ainda dá pra gastar no mês?</p>
         </div>
+
+        {recado && (
+          <div role="status" className="bg-dourado/15 border border-dourado rounded-2xl p-4 mb-4 text-center text-dourado-claro">
+            {recado}
+          </div>
+        )}
 
         {quemConvidou && (
           <div className="bg-roxo/30 border border-roxo rounded-2xl p-4 mb-4 text-center">

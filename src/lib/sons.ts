@@ -20,6 +20,11 @@ export type Som =
 
 const TODOS: Som[] = ['anotar', 'apagar', 'trocar-tela', 'popup', 'alerta', 'aviso-parceiro', 'ziper-login', 'email-enviado']
 
+// iPhone: "ambient" = o som do app toca JUNTO com a música (não pausa o Spotify)
+// e respeita a chave do silencioso, igual som de teclado.
+const sessaoDeAudio = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+if (sessaoDeAudio) sessaoDeAudio.type = 'ambient'
+
 let aparelho: AudioContext | null = null
 const carregados = new Map<Som, Promise<AudioBuffer | null>>()
 
@@ -44,16 +49,29 @@ function ligar() {
   return aparelho
 }
 
-// No primeiro toque na tela, já deixa tudo carregado
+// "Destrava" o som a cada toque na tela. O celular (principalmente iPhone) só deixa
+// o som começar DENTRO de um toque; depois de destravado, toca até depois de esperar o banco.
+function destravar() {
+  const ctx = ligar()
+  if (!ctx || ctx.state === 'running') return
+  ctx.resume().catch(() => {})
+  // toca um "nada" de 1 amostra: é o que o iPhone precisa pra liberar
+  const vazio = ctx.createBufferSource()
+  vazio.buffer = ctx.createBuffer(1, 1, 22050)
+  vazio.connect(ctx.destination)
+  vazio.start()
+}
 if (typeof window !== 'undefined') {
-  window.addEventListener('pointerdown', () => ligar(), { once: true, capture: true })
+  for (const evento of ['pointerdown', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(evento, destravar, { capture: true, passive: true })
+  }
 }
 
 export async function tocar(som: Som) {
   if (!sonsLigados()) return
   const ctx = ligar()
   if (!ctx) return
-  if (ctx.state === 'suspended') await ctx.resume().catch(() => {})
+  if (ctx.state !== 'running') await ctx.resume().catch(() => {})
   const buffer = await carregados.get(som)
   if (!buffer) return
   const fonte = ctx.createBufferSource()

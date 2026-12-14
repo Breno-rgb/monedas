@@ -14,6 +14,7 @@ Sem configurar nada, o app já roda em **modo demonstração**: a conta e os gas
    - Nome: `monedas`, região: **South America (São Paulo)**.
    - Guarde a senha do banco num lugar seu.
 2. Menu da esquerda: **SQL Editor** → **New query**. Cole o arquivo `supabase/schema.sql` inteiro e clique em **Run**. Tem que aparecer "Success".
+   Depois, numa query nova, faça o mesmo com `supabase/2-entradas-e-fechamento.sql` (entradas e fechamento do mês).
 3. **Project Settings → API Keys**. Copie:
    - a **Project URL** (`https://xxxx.supabase.co`);
    - a **Publishable key** (`sb_publishable_...`).
@@ -26,7 +27,7 @@ Sem configurar nada, o app já roda em **modo demonstração**: a conta e os gas
 Em **Authentication → URL Configuration**:
 
 - **Site URL**: o endereço do app na Vercel (ex: `https://monedas.vercel.app`).
-- **Redirect URLs**: adicione `http://localhost:5173` e o endereço da Vercel.
+- **Redirect URLs**: adicione `http://localhost:5173/**` e o endereço da Vercel com `/**` no fim (ex: `https://monedas.vercel.app/**`).
 
 Isso faz o link do e-mail (confirmar conta e recuperar senha) voltar pro app certo.
 
@@ -60,7 +61,7 @@ O e-mail que vem com o Supabase só manda mensagem pra quem é do seu time. Pra 
 ## 5. Publicar na Vercel
 
 1. Suba pro GitHub (`git add .`, `git commit -m "monedas 2.0"`, `git push`). Antes, confira que o `.env.local` **não** aparece no `git status`.
-2. Na Vercel: **Settings → Environment Variables**. Adicione as duas:
+2. Na Vercel: **Settings → Environment Variables**. Adicione as duas com o tipo **Config** (não Secret: elas são públicas):
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_PUBLISHABLE_KEY`
 

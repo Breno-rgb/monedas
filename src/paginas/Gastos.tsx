@@ -5,14 +5,15 @@ import { dataCurta, hoje } from '../lib/datas'
 
 // Tela de gastos: formulário pra anotar (à vista ou parcelado) e a lista do mês.
 
-export type Compra = { descricao: string; valor: number; categoriaId: string; data: string }
+// novaCategoria: quando a pessoa cria a categoria ali na hora (aí o categoriaId vem vazio)
+export type Compra = { descricao: string; valor: number; categoriaId: string; data: string; novaCategoria?: string }
 
 type Props = {
   gastosDoMes: Gasto[]
   categorias: Categoria[]
   membros: Membro[]
   meuId: string
-  onAnotar: (compra: Compra, vezes: number) => Promise<void> // vezes = 1 é à vista
+  onAnotar: (compra: Compra, vezes: number) => Promise<string> // vezes = 1 é à vista. Devolve o id da categoria usada
   onApagar: (gasto: Gasto, todasAsParcelas: boolean) => void
 }
 
@@ -24,6 +25,7 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
   const [valor, setValor] = useState('')
   const [categoriaId, setCategoriaId] = useState(categorias[0]?.id ?? '')
   const [data, setData] = useState(hoje())
+  const [nomeNova, setNomeNova] = useState('') // nome da categoria nova, se escolheu "+ Nova"
   const [parcelado, setParcelado] = useState(false)
   const [vezes, setVezes] = useState(12)
   const [salvando, setSalvando] = useState(false)
@@ -35,7 +37,8 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
   const valorValido = !isNaN(numero) && numero > 0
   const ordenados = [...gastosDoMes].sort((a, b) => b.data.localeCompare(a.data))
   const porId = new Map(categorias.map(c => [c.id, c]))
-  const escolhida = porId.has(categoriaId) ? categoriaId : (categorias[0]?.id ?? '') // se a categoria sumiu, usa a 1ª
+  const NOVA = 'nova' // valor da opção "+ Nova categoria" no select
+  const escolhida = categoriaId === NOVA || porId.has(categoriaId) ? categoriaId : (categorias[0]?.id ?? '') // se a categoria sumiu, usa a 1ª
   const casal = membros.length > 1
   const nomeDe = (id: string | null) => (id === meuId ? 'você' : membros.find(m => m.usuarioId === id)?.nome || 'seu par')
 
@@ -44,9 +47,16 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
     setErro('')
     if (descricao.trim() === '') return setErro('Escreva com o quê você gastou.')
     if (!valorValido) return setErro('Coloque um valor maior que zero.')
+    if (escolhida === NOVA && nomeNova.trim() === '') return setErro('Dê um nome pra categoria nova.')
     setSalvando(true)
     try {
-      await onAnotar({ descricao: descricao.trim(), valor: numero, categoriaId: escolhida, data }, parcelado ? vezes : 1)
+      const compra: Compra =
+        escolhida === NOVA
+          ? { descricao: descricao.trim(), valor: numero, categoriaId: '', data, novaCategoria: nomeNova.trim() }
+          : { descricao: descricao.trim(), valor: numero, categoriaId: escolhida, data }
+      const usada = await onAnotar(compra, parcelado ? vezes : 1)
+      setCategoriaId(usada) // a categoria nova já fica escolhida pro próximo gasto
+      setNomeNova('')
       setDescricao('')
       setValor('')
       setParcelado(false)
@@ -91,7 +101,11 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
               {c.nome}
             </option>
           ))}
+          <option value={NOVA}>+ Nova categoria…</option>
         </select>
+        {escolhida === NOVA && (
+          <input value={nomeNova} onChange={e => setNomeNova(e.target.value)} placeholder="Nome da categoria (ex: Pet, Moto)" maxLength={40} autoFocus className={campo} />
+        )}
 
         {/* Parcelado */}
         <div className="flex items-center gap-3">

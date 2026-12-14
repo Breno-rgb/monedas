@@ -24,6 +24,22 @@ export type Gasto = {
 // Gasto que ainda vai pro banco (o banco é quem cria o id)
 export type NovoGasto = Omit<Gasto, 'id' | 'criadoPor'>
 
+// Dinheiro que entrou (salário, freela, Pix...)
+export type Entrada = {
+  id: string
+  descricao: string
+  valor: number
+  data: string // "AAAA-MM-DD"
+  fixa: boolean // true = "Todo mês": entra sozinha nos meses seguintes
+  paraEm: string | null // fixa parada: 1º mês ("AAAA-MM") em que ela NÃO entra mais
+  criadoPor: string | null
+}
+export type NovaEntrada = Omit<Entrada, 'id' | 'criadoPor' | 'paraEm'>
+
+// Resposta do pop-up "sobrou/faltou no mês passado".
+// guardado = quanto NÃO passa pro mês seguinte (guardou; ou, se faltou e cobriu, fica negativo)
+export type Fechamento = { mes: string; guardado: number }
+
 export type Membro = { usuarioId: string; nome: string }
 
 export type Carteira = {
@@ -31,8 +47,10 @@ export type Carteira = {
   membros: Membro[]
   categorias: Categoria[]
   gastos: Gasto[]
+  entradas: Entrada[]
+  fechamentos: Fechamento[]
 }
 
 export type Usuario = { id: string; email: string; nome: string }
 
-export type Tela = 'inicio' | 'gastos' | 'categorias' | 'conta'
+export type Tela = 'inicio' | 'gastos' | 'entradas' | 'categorias' | 'conta'

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Usuario } from './lib/tipos'
-import { dados } from './lib/dados'
+import { dados, recadoDoLink } from './lib/dados'
 import { conviteGuardado, guardarConvite } from './lib/aparelho'
 import { Entrar, NovaSenha } from './paginas/Entrar'
 import Carteira from './Carteira'
@@ -42,7 +42,7 @@ export default function App() {
 
   if (conferindo) return null
   if (senhaNova) return <NovaSenha aoTerminar={() => setSenhaNova(false)} />
-  if (!usuario) return <Entrar quemConvidou={quemConvidou} />
+  if (!usuario) return <Entrar quemConvidou={quemConvidou} recado={recadoDoLink?.erro ? recadoDoLink.texto : null} />
   // key: se trocar de pessoa, a Carteira começa do zero
-  return <Carteira key={usuario.id} usuario={usuario} quemConvidou={quemConvidou} />
+  return <Carteira key={usuario.id} usuario={usuario} quemConvidou={quemConvidou} recado={recadoDoLink?.erro ? null : (recadoDoLink?.texto ?? null)} />
 }

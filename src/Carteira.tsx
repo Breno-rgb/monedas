@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Carteira as TipoCarteira, Categoria, Gasto, NovoGasto, Tela, Usuario } from './lib/tipos'
+import type { Carteira as TipoCarteira, Categoria, Gasto, NovaEntrada, NovoGasto, Tela, Usuario } from './lib/tipos'
 import { dados, type Mudanca } from './lib/dados'
 import { categoriaOutros, proximaCor } from './lib/categorias'
 import { hoje, mesDe, mudarMes, nomeDoMes } from './lib/datas'
 import { dividirEmParcelas } from './lib/parcelas'
+import { entradasDoMes, resumoDoMes, totalGuardado, type EntradaNoMes } from './lib/saldo'
+import { reais } from './lib/dinheiro'
 import { tocar } from './lib/sons'
 import {
   conviteGuardado, dadosAntigos, deveMostrarTutorial, esquecerDadosAntigos, guardarConvite, tutorialVisto,
 } from './lib/aparelho'
 import Menu from './componentes/Menu'
 import Tutorial from './componentes/Tutorial'
+import FechamentoDoMes from './componentes/FechamentoDoMes'
 import Inicio from './paginas/Inicio'
 import Gastos, { type Compra } from './paginas/Gastos'
+import Entradas from './paginas/Entradas'
 import Categorias from './paginas/Categorias'
 import Conta from './paginas/Conta'
 
@@ -21,9 +25,9 @@ import Conta from './paginas/Conta'
 // Toda ação faz duas coisas: muda a memória NA HORA (o app fica rápido)
 // e manda pro banco. Se o banco recusar, recarrega do banco pra desfazer.
 
-type Props = { usuario: Usuario; quemConvidou: string | null }
+type Props = { usuario: Usuario; quemConvidou: string | null; recado: string | null }
 
-export default function Carteira({ usuario, quemConvidou }: Props) {
+export default function Carteira({ usuario, quemConvidou, recado }: Props) {
   // ---------- MEMÓRIA ----------
   const [carteira, setCarteira] = useState<TipoCarteira | null>(null)
   const [erro, setErro] = useState('')
@@ -33,6 +37,7 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
   const [destaque, setDestaque] = useState<Tela | null>(null) // botão aceso no menu durante o tutorial
   const [aviso, setAviso] = useState('') // mensagem que aparece em cima e some sozinha
   const [convite, setConvite] = useState<string | null>(null) // código de convite esperando resposta
+  const [fechamentoAdiado, setFechamentoAdiado] = useState(false) // apertou "Depois" no pop-up de fim de mês
 
   // "ref" = memória que NÃO redesenha a tela. Serve pro tempo real ler a carteira atual.
   const atual = useRef<TipoCarteira | null>(null)
@@ -66,6 +71,7 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
         }
         if (cancelado) return
         setCarteira(c)
+        if (recado) mostrarAviso(recado) // ex: "Conta confirmada!"
         const codigo = conviteGuardado()
         if (codigo) setConvite(codigo)
         else if (deveMostrarTutorial(usuario.id, c.gastos.length === 0)) abrirTutorial()
@@ -76,7 +82,7 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
     return () => {
       cancelado = true
     }
-  }, [usuario.id, usuario.nome])
+  }, [usuario.id, usuario.nome, recado])
 
   // ---------- TEMPO REAL: quando o seu par mexe, atualiza aqui ----------
   const ultimoSom = useRef(0)
@@ -87,15 +93,16 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
       const c = atual.current
       if (!c) return
       // DELETE chega de qualquer carteira: só liga se o id era desta
-      if (m.tipo === 'DELETE' && m.tabela !== 'membros' && !c.gastos.some(g => g.id === m.id) && !c.categorias.some(k => k.id === m.id)) return
+      const conheco = (id?: string) => [...c.gastos, ...c.entradas, ...c.categorias].some(x => x.id === id)
+      if (m.tipo === 'DELETE' && m.tabela !== 'membros' && !conheco(m.id)) return
 
-      if (m.tabela === 'gastos' && m.tipo === 'INSERT' && m.criadoPor && m.criadoPor !== usuario.id) {
+      if ((m.tabela === 'gastos' || m.tabela === 'entradas') && m.tipo === 'INSERT' && m.criadoPor && m.criadoPor !== usuario.id) {
         // parcelado chega como 12 avisos de uma vez: toca uma vez só
         if (Date.now() - ultimoSom.current > 1500) {
           ultimoSom.current = Date.now()
           tocar('aviso-parceiro')
           const quem = c.membros.find(x => x.usuarioId === m.criadoPor)?.nome || 'Seu par'
-          mostrarAviso(`${quem} anotou: ${m.descricao ?? 'um gasto'}`)
+          mostrarAviso(`${quem} anotou ${m.tabela === 'entradas' ? 'uma entrada' : 'um gasto'}: ${m.descricao ?? ''}`)
         }
       }
       if (m.tabela === 'membros' && m.tipo === 'INSERT') {
@@ -150,27 +157,42 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
     setMes(mudarMes(mes, quanto))
   }
 
-  async function anotar(compra: Compra, vezes: number) {
-    if (!carteira) return
+  // Devolve o id da categoria usada (pra tela deixar ela escolhida no próximo gasto)
+  async function anotar(compra: Compra, vezes: number): Promise<string> {
+    if (!carteira) return compra.categoriaId
+    // 1. Categoria nova, criada ali no formulário? Cria primeiro (se já existir com esse nome, usa ela)
+    let categoriaId = compra.categoriaId
+    if (compra.novaCategoria) {
+      const nome = compra.novaCategoria
+      const existente = carteira.categorias.find(c => c.nome.toLowerCase() === nome.toLowerCase())
+      if (existente) categoriaId = existente.id
+      else {
+        const nova = await dados.criarCategoria(carteira.id, { nome, limite: 0, cor: proximaCor(carteira.categorias) })
+        setCarteira(c => (c ? { ...c, categorias: antesDeOutros(c.categorias, nova) } : c))
+        categoriaId = nova.id
+      }
+    }
+
+    // 2. À vista = 1 gasto; parcelado = 1 gasto por mês
+    const base = { descricao: compra.descricao, valor: compra.valor, categoriaId, data: compra.data }
     const novos: NovoGasto[] =
       vezes > 1
-        ? dividirEmParcelas({ ...compra, total: compra.valor }, vezes, crypto.randomUUID())
-        : [{ ...compra, grupo: null, parcela: null, parcelas: null }]
+        ? dividirEmParcelas({ ...base, total: base.valor }, vezes, crypto.randomUUID())
+        : [{ ...base, grupo: null, parcela: null, parcelas: null }]
 
-    // Antes de salvar: esse gasto vai fazer a categoria passar do limite no mês?
-    const categoria = carteira.categorias.find(c => c.id === compra.categoriaId)
-    const jaGasto = carteira.gastos
-      .filter(g => g.categoriaId === compra.categoriaId && mesDe(g.data) === mesDe(compra.data))
-      .reduce((soma, g) => soma + g.valor, 0)
-    const estourou = !!categoria && jaGasto <= categoria.limite && jaGasto + novos[0].valor > categoria.limite
+    // 3. Antes de salvar: esse gasto vai fazer o dinheiro do mês acabar?
+    const antes = resumoDoMes(carteira.entradas, carteira.gastos, carteira.fechamentos, mesDe(compra.data))
+    const acabou = antes.comecou && antes.saldo >= 0 && antes.saldo - novos[0].valor < 0
 
+    // 4. Salva e põe na memória
     const criados = await dados.anotar(carteira.id, novos) // se der erro, o Gastos mostra
     const ids = new Set(criados.map(g => g.id))
     setCarteira(c => (c ? { ...c, gastos: [...c.gastos.filter(g => !ids.has(g.id)), ...criados] } : c))
 
-    tocar(estourou ? 'alerta' : 'anotar')
-    if (estourou) mostrarAviso(`${categoria!.nome} passou do limite do mês 🚨`)
+    tocar(acabou ? 'alerta' : 'anotar')
+    if (acabou) mostrarAviso('Esse gasto passou do dinheiro que entrou 🚨')
     else if (vezes > 1) mostrarAviso(`${vezes} parcelas anotadas, até ${nomeDoMes(mesDe(novos[vezes - 1].data)).toLowerCase()}`)
+    return categoriaId
   }
 
   async function apagar(gasto: Gasto, todasAsParcelas: boolean) {
@@ -186,26 +208,52 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
     }
   }
 
-  async function mudarLimite(id: string, limite: number) {
+  async function anotarEntrada(nova: NovaEntrada) {
     if (!carteira) return
-    setCarteira({ ...carteira, categorias: carteira.categorias.map(c => (c.id === id ? { ...c, limite } : c)) })
+    const criada = await dados.anotarEntrada(carteira.id, nova) // se der erro, a tela Entradas mostra
+    setCarteira(c => (c ? { ...c, entradas: [...c.entradas.filter(e => e.id !== criada.id), criada] } : c))
+    tocar('anotar')
+    if (nova.fixa) mostrarAviso(`${nova.descricao} vai entrar sozinha todo mês 🔁`)
+  }
+
+  // Fixa: "parar a partir deste mês" (deTodosOsMeses = false) ou apagar de vez
+  async function apagarEntrada(entrada: EntradaNoMes, deTodosOsMeses: boolean) {
+    if (!carteira) return
+    tocar('apagar')
+    setCarteira({
+      ...carteira,
+      entradas: deTodosOsMeses
+        ? carteira.entradas.filter(e => e.id !== entrada.id)
+        : carteira.entradas.map(e => (e.id === entrada.id ? { ...e, paraEm: mes } : e)),
+    })
     try {
-      await dados.mudarLimite(id, limite)
+      if (deTodosOsMeses) await dados.apagarEntrada(entrada.id)
+      else await dados.pararEntrada(entrada.id, mes)
     } catch (falha) {
       mostrarAviso((falha as Error).message)
       recarregar()
     }
   }
 
-  async function criarCategoria(nome: string, limite: number) {
+  // Resposta do pop-up de fim de mês
+  async function fecharMes(mesQueFechou: string, guardado: number) {
     if (!carteira) return
+    tocar(guardado > 0 ? 'anotar' : 'popup')
+    setCarteira({ ...carteira, fechamentos: [...carteira.fechamentos.filter(f => f.mes !== mesQueFechou), { mes: mesQueFechou, guardado }] })
+    if (guardado > 0) mostrarAviso(`🐷 R$ ${reais(guardado)} guardados!`)
     try {
-      const nova = await dados.criarCategoria(carteira.id, { nome, limite, cor: proximaCor(carteira.categorias) })
-      tocar('anotar')
-      setCarteira(c => (c ? { ...c, categorias: antesDeOutros(c.categorias, nova) } : c))
+      await dados.fecharMes(carteira.id, mesQueFechou, guardado)
     } catch (falha) {
       mostrarAviso((falha as Error).message)
+      recarregar()
     }
+  }
+
+  // "Esqueci de anotar algo": abre o mês passado na tela certa. O pop-up volta quando voltar pro mês atual.
+  function conferirMesPassado(t: Tela) {
+    tocar('trocar-tela')
+    setMes(mudarMes(mesDe(hoje()), -1))
+    setTela(t)
   }
 
   async function apagarCategoria(id: string) {
@@ -276,6 +324,14 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
 
   const gastosDoMes = carteira.gastos.filter(g => mesDe(g.data) === mes)
   const ehMesAtual = mes === mesDe(hoje())
+  const resumo = resumoDoMes(carteira.entradas, carteira.gastos, carteira.fechamentos, mes)
+
+  // Pop-up de fim de mês: estamos no mês atual, o mês passado sobrou/faltou dinheiro e ninguém respondeu ainda
+  const mesPassado = mudarMes(mesDe(hoje()), -1)
+  const fimDoMesPassado = resumoDoMes(carteira.entradas, carteira.gastos, carteira.fechamentos, mesPassado)
+  const perguntarFechamento =
+    ehMesAtual && !tutorial && !convite && !fechamentoAdiado && fimDoMesPassado.comecou &&
+    Math.abs(fimDoMesPassado.saldo) >= 0.01 && !carteira.fechamentos.some(f => f.mes === mesPassado)
   const par = carteira.membros.find(m => m.usuarioId !== usuario.id)
 
   return (
@@ -296,7 +352,26 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
       </header>
 
       <main className="max-w-md mx-auto px-4">
-        {tela === 'inicio' && <Inicio gastosDoMes={gastosDoMes} categorias={carteira.categorias} ehMesAtual={ehMesAtual} irPara={irPara} />}
+        {tela === 'inicio' && (
+          <Inicio
+            resumo={resumo}
+            gastosDoMes={gastosDoMes}
+            categorias={carteira.categorias}
+            ehMesAtual={ehMesAtual}
+            guardado={totalGuardado(carteira.fechamentos)}
+            irPara={irPara}
+          />
+        )}
+        {tela === 'entradas' && (
+          <Entradas
+            entradasDoMes={entradasDoMes(carteira.entradas, mes)}
+            mes={mes}
+            membros={carteira.membros}
+            meuId={usuario.id}
+            onAnotar={anotarEntrada}
+            onApagar={apagarEntrada}
+          />
+        )}
         {tela === 'gastos' && (
           <Gastos
             gastosDoMes={gastosDoMes}
@@ -308,13 +383,7 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
           />
         )}
         {tela === 'categorias' && (
-          <Categorias
-            gastosDoMes={gastosDoMes}
-            categorias={carteira.categorias}
-            onMudarLimite={mudarLimite}
-            onAdicionar={criarCategoria}
-            onApagar={apagarCategoria}
-          />
+          <Categorias gastosDoMes={gastosDoMes} categorias={carteira.categorias} onApagar={apagarCategoria} />
         )}
         {tela === 'conta' && (
           <Conta
@@ -349,6 +418,16 @@ export default function Carteira({ usuario, quemConvidou }: Props) {
             <button onClick={() => aceitarConvite(false)} className="text-creme/60 underline underline-offset-4">Agora não</button>
           </div>
         </div>
+      )}
+
+      {perguntarFechamento && (
+        <FechamentoDoMes
+          mes={mesPassado}
+          saldo={fimDoMesPassado.saldo}
+          onDecidir={guardado => fecharMes(mesPassado, guardado)}
+          onConferir={conferirMesPassado}
+          onDepois={() => setFechamentoAdiado(true)}
+        />
       )}
 
       {tutorial && <Tutorial aoMostrar={mostrarPasso} aoFechar={fecharTutorial} />}
