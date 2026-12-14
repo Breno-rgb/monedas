@@ -13,9 +13,10 @@ type Props = {
   meuId: string
   onAnotar: (nova: NovaEntrada) => Promise<void>
   onApagar: (entrada: EntradaNoMes, deTodosOsMeses: boolean) => void
+  onEditar: (entrada: EntradaNoMes) => void
 }
 
-export default function Entradas({ entradasDoMes, mes, membros, meuId, onAnotar, onApagar }: Props) {
+export default function Entradas({ entradasDoMes, mes, membros, meuId, onAnotar, onApagar, onEditar }: Props) {
   // MEMÓRIA desta tela
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
@@ -95,14 +96,14 @@ export default function Entradas({ entradasDoMes, mes, membros, meuId, onAnotar,
             <li key={e.id} className="bg-couro-escuro/60 rounded-xl px-4 py-3">
               <div className="flex items-center gap-3">
                 <span className="text-lg" aria-hidden="true">{e.fixa ? '🔁' : '💰'}</span>
-                <div className="flex-1 min-w-0">
+                <button onClick={() => onEditar(e)} className="flex-1 min-w-0 text-left" aria-label={`Editar ${e.descricao}`}>
                   <p className="truncate">{e.descricao}</p>
                   <p className="text-xs text-creme/50">
                     {dataCurta(e.dataNoMes)}
                     {e.fixa && ' · todo mês'}
                     {casal && ` · por ${nomeDe(e.criadoPor)}`}
                   </p>
-                </div>
+                </button>
                 <span className="font-bold whitespace-nowrap text-dourado-claro">+ R$ {reais(e.valor)}</span>
                 <button onClick={() => clicouApagar(e)} className="text-creme/40 px-1" aria-label="Apagar entrada">
                   ✕

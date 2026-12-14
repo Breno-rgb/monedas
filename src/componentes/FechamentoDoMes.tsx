@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { paraNumero, reais } from '../lib/dinheiro'
 import { nomeDoMes } from '../lib/datas'
+import type { GastoNoMes } from '../lib/saldo'
 
 type Props = {
   mes: string // o mês que fechou, ex: "2026-12"
@@ -11,9 +12,11 @@ type Props = {
   onDecidir: (guardado: number) => void // quanto NÃO passa pro mês seguinte
   onConferir: (tela: 'gastos' | 'entradas') => void // "esqueci de anotar algo"
   onDepois: () => void
+  contasAbertas: GastoNoMes[] // contas do mês que fechou que ficaram sem ✓
+  onPagarTodas: () => void
 }
 
-export default function FechamentoDoMes({ mes, saldo, onDecidir, onConferir, onDepois }: Props) {
+export default function FechamentoDoMes({ mes, saldo, onDecidir, onConferir, onDepois, contasAbertas, onPagarTodas }: Props) {
   const [guardando, setGuardando] = useState(false) // abriu o campo "quanto guardou?"
   const [valor, setValor] = useState(reais(saldo))
   const [erro, setErro] = useState('')
@@ -36,6 +39,22 @@ export default function FechamentoDoMes({ mes, saldo, onDecidir, onConferir, onD
         <h2 id="fechamento-titulo" className="text-xl font-extrabold -mt-1">
           {sobrou ? `Sobraram R$ ${reais(saldo)} 🎉` : `Faltaram R$ ${reais(-saldo)} 😬`}
         </h2>
+        {contasAbertas.length > 0 && (
+          <div className="bg-couro-escuro/60 rounded-2xl p-3 text-sm flex flex-col gap-2">
+            <p className="font-bold">Antes: {contasAbertas.length === 1 ? 'esta conta ficou' : 'estas contas ficaram'} sem ✓ de pago</p>
+            <ul className="text-creme/80">
+              {contasAbertas.map(c => (
+                <li key={c.id} className="flex justify-between">
+                  <span>{c.descricao}</span>
+                  <span>R$ {reais(c.valor)}</span>
+                </li>
+              ))}
+            </ul>
+            <button onClick={onPagarTodas} className="bg-dourado text-couro-escuro rounded-xl py-2 font-bold">
+              Paguei {contasAbertas.length === 1 ? 'ela' : 'todas'} ✓
+            </button>
+          </div>
+        )}
         <p className="text-creme/80 -mt-1">{sobrou ? 'O que aconteceu com esse dinheiro?' : 'O que aconteceu?'}</p>
 
         {sobrou && guardando ? (

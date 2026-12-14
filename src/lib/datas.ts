@@ -29,6 +29,13 @@ export function mudarMes(mes: string, quanto: number) {
   return `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}`
 }
 
+// Quantos meses de um mês pro outro: "2026-12" → "2027-03" = 3
+export function mesesEntre(de: string, ate: string) {
+  const [a1, m1] = de.split('-').map(Number)
+  const [a2, m2] = ate.split('-').map(Number)
+  return (a2 - a1) * 12 + (m2 - m1)
+}
+
 // "2026-12-13" vira "13/12"
 export function dataCurta(data: string) {
   const [, m, d] = data.split('-')
@@ -50,3 +57,6 @@ export function somarMeses(data: string, quanto: number) {
   const ultimoDia = new Date(primeiro.getFullYear(), primeiro.getMonth() + 1, 0).getDate()
   return `${primeiro.getFullYear()}-${doisDigitos(primeiro.getMonth() + 1)}-${doisDigitos(Math.min(dia, ultimoDia))}`
 }
+
+// Dias do mês pro campo "vence dia" (1 a 31)
+export const DIAS = Array.from({ length: 31 }, (_, i) => i + 1)

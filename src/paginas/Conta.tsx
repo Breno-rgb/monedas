@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import type { Membro, Usuario } from '../lib/tipos'
 import { ligarSons, sonsLigados } from '../lib/aparelho'
-import { tocar } from '../lib/sons'
+import { estadoDoSom, tocar } from '../lib/sons'
 
 type Props = {
   usuario: Usuario
@@ -20,6 +20,7 @@ export default function Conta({ usuario, membros, onCriarConvite, onSairDaCartei
   const [erro, setErro] = useState('')
   const [criando, setCriando] = useState(false)
   const [sons, setSons] = useState(sonsLigados())
+  const [teste, setTeste] = useState('') // resultado do "Testar som"
 
   // CONTAS
   const par = membros.find(m => m.usuarioId !== usuario.id) // a outra pessoa, se tiver
@@ -121,6 +122,20 @@ export default function Conta({ usuario, membros, onCriarConvite, onSairDaCartei
             <span className={`block w-6 h-6 rounded-full bg-creme transition-transform ${sons ? 'translate-x-6' : ''}`} />
           </button>
         </label>
+        <button
+          onClick={async () => {
+            await tocar('anotar')
+            setTeste(estadoDoSom())
+          }}
+          className="bg-couro-claro rounded-xl py-3 font-bold"
+        >
+          Testar som 🔊
+        </button>
+        {teste && (
+          <p className="text-sm text-creme/70 -mt-2 text-center">
+            Aparelho de som: <b>{teste}</b>. Não ouviu? No iPhone, confira se o modo silencioso está desligado.
+          </p>
+        )}
         <button onClick={onVerTutorial} className="bg-couro-claro rounded-xl py-3 font-bold">
           Ver o tutorial de novo
         </button>

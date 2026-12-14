@@ -22,10 +22,17 @@ export type Gasto = {
   // Só nos fixos (aluguel...): repete todo mês, do mês da data até "paraEm"
   fixo: boolean
   paraEm: string | null // 1º mês ("AAAA-MM") em que ele NÃO entra mais
+  // Contas a pagar: dia em que vence (null = gasto comum, já pago) e os meses que ganharam ✓
+  venceDia: number | null
+  pagoEm: string[]
 }
 
 // Gasto que ainda vai pro banco (o banco é quem cria o id)
-export type NovoGasto = Omit<Gasto, 'id' | 'criadoPor' | 'paraEm'>
+export type NovoGasto = Omit<Gasto, 'id' | 'criadoPor' | 'paraEm' | 'pagoEm'>
+
+// O que dá pra mudar na edição de um gasto
+export type MudancaGasto = Partial<Pick<Gasto, 'descricao' | 'valor' | 'categoriaId' | 'data' | 'venceDia'>>
+export type MudancaEntrada = Partial<Pick<Entrada, 'descricao' | 'valor' | 'data'>>
 
 // Dinheiro que entrou (salário, freela, Pix...)
 export type Entrada = {

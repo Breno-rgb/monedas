@@ -1,7 +1,7 @@
-import type { Categoria, Gasto, Tela } from '../lib/tipos'
-import type { Resumo } from '../lib/saldo'
+import type { Categoria, Tela } from '../lib/tipos'
+import { contaPaga, type GastoNoMes, type Resumo } from '../lib/saldo'
 import { reais } from '../lib/dinheiro'
-import { diasRestantesNoMes } from '../lib/datas'
+import { diasRestantesNoMes, hoje, mesDe } from '../lib/datas'
 import BarraLimite from '../componentes/BarraLimite'
 
 // Tela inicial: responde "quanto dinheiro a gente tem?" e mostra cada categoria.
@@ -9,14 +9,16 @@ import BarraLimite from '../componentes/BarraLimite'
 
 type Props = {
   resumo: Resumo
-  gastosDoMes: Gasto[]
+  gastosDoMes: GastoNoMes[]
+  mes: string
   categorias: Categoria[]
   ehMesAtual: boolean
   guardado: number // total guardado nos fechamentos de mês
   irPara: (tela: Tela) => void
+  onMarcarPago: (gasto: GastoNoMes, pago: boolean) => void
 }
 
-export default function Inicio({ resumo, gastosDoMes, categorias, ehMesAtual, guardado, irPara }: Props) {
+export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtual, guardado, irPara, onMarcarPago }: Props) {
   // CONTAS: tudo calculado a partir do resumo (lib/saldo.ts)
   const { comecou, sobraAnterior, entrou, gastou, saldo } = resumo
   const disponivel = entrou + Math.max(sobraAnterior, 0) // dinheiro que dava pra usar neste mês
@@ -28,6 +30,14 @@ export default function Inicio({ resumo, gastosDoMes, categorias, ehMesAtual, gu
     .filter(c => c.valor > 0)
     .sort((a, b) => b.valor - a.valor)
   const maior = porCategoria[0]?.valor ?? 0
+
+  // Contas a pagar do mês: as em aberto primeiro (pelo dia do vencimento), depois as pagas
+  const contas = gastosDoMes
+    .filter(g => g.venceDia !== null)
+    .map(g => ({ ...g, pago: contaPaga(g, mes) }))
+    .sort((a, b) => Number(a.pago) - Number(b.pago) || (a.venceDia ?? 0) - (b.venceDia ?? 0))
+  const faltaPagar = contas.filter(c => !c.pago).reduce((soma, c) => soma + c.valor, 0)
+  const diaDeHoje = mes === mesDe(hoje()) ? Number(hoje().slice(8)) : mes < mesDe(hoje()) ? 99 : 0
 
   return (
     <div className="flex flex-col gap-5">
@@ -87,6 +97,40 @@ export default function Inicio({ resumo, gastosDoMes, categorias, ehMesAtual, gu
           + Entrada
         </button>
       </div>
+
+      {contas.length > 0 && (
+        <section className="bg-couro rounded-3xl p-5">
+          <div className="flex justify-between items-baseline mb-3">
+            <h3 className="font-bold">Contas do mês</h3>
+            <span className={`text-sm font-bold ${faltaPagar > 0 ? 'text-creme' : 'text-dourado-claro'}`}>
+              {faltaPagar > 0 ? `Falta pagar R$ ${reais(faltaPagar)}` : 'Tudo pago ✓'}
+            </span>
+          </div>
+          <ul className="flex flex-col gap-2">
+            {contas.map(c => {
+              const vencida = !c.pago && diaDeHoje > (c.venceDia ?? 0)
+              return (
+                <li key={c.id} className="flex items-center gap-3">
+                  <button
+                    onClick={() => onMarcarPago(c, !c.pago)}
+                    role="checkbox"
+                    aria-checked={c.pago}
+                    aria-label={c.pago ? `${c.descricao} pago. Desmarcar` : `Marcar ${c.descricao} como pago`}
+                    className={`w-7 h-7 rounded-full shrink-0 border-2 grid place-items-center font-bold ${c.pago ? 'bg-dourado border-dourado text-couro-escuro' : 'border-creme/40'}`}
+                  >
+                    {c.pago && '✓'}
+                  </button>
+                  <span className={`flex-1 truncate ${c.pago ? 'text-creme/50 line-through' : ''}`}>{c.descricao}</span>
+                  <span className={`text-xs ${vencida ? 'text-perigo font-bold' : 'text-creme/60'}`}>
+                    {c.pago ? 'pago' : vencida ? `venceu dia ${c.venceDia}` : `dia ${c.venceDia}`}
+                  </span>
+                  <span className="font-bold w-24 text-right">R$ {reais(c.valor)}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
 
       {guardado > 0 && (
         <p className="text-center text-sm text-creme/70 -mt-1">

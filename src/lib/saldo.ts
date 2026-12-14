@@ -1,5 +1,5 @@
 import type { Entrada, Fechamento, Gasto } from './tipos'
-import { mesDe, mudarMes, somarMeses } from './datas'
+import { mesDe, mesesEntre, mudarMes, somarMeses } from './datas'
 
 // AS CONTAS DO DINHEIRO. Só funções "puras": recebem listas, devolvem números.
 //
@@ -28,12 +28,6 @@ function doMes<T extends { data: string; paraEm: string | null }>(lista: T[], re
     }
   }
   return doMes
-}
-
-function mesesEntre(de: string, ate: string) {
-  const [a1, m1] = de.split('-').map(Number)
-  const [a2, m2] = ate.split('-').map(Number)
-  return (a2 - a1) * 12 + (m2 - m1)
 }
 
 const somar = (lista: { valor: number }[]) => lista.reduce((soma, x) => soma + x.valor, 0)
@@ -67,3 +61,10 @@ const arredondar = (n: number) => Math.round(n * 100) / 100
 // Quanto já foi guardado no total (só as vezes que sobrou e guardou)
 export const totalGuardado = (fechamentos: Fechamento[]) =>
   arredondar(fechamentos.reduce((soma, f) => soma + Math.max(f.guardado, 0), 0))
+
+// ---------- contas a pagar (gastos com vencimento) ----------
+// Gasto SEM vencimento (mercado, lanche) já conta como pago.
+// Gasto COM vencimento é uma "conta": fica em aberto até ganhar o ✓ daquele mês.
+export const ehConta = (g: Gasto) => g.venceDia !== null
+export const contaPaga = (g: Gasto, mes: string) => !ehConta(g) || g.pagoEm.includes(mes)
+export const contasEmAberto = (gastos: Gasto[], mes: string) => gastosDoMes(gastos, mes).filter(g => !contaPaga(g, mes))

@@ -67,6 +67,13 @@ if (typeof window !== 'undefined') {
   }
 }
 
+/** Pro botão "Testar som": em que estado está o aparelho de som. */
+export function estadoDoSom() {
+  if (!sonsLigados()) return 'Sons desligados no app'
+  if (!aparelho) return 'Ainda não ligou (toque na tela)'
+  return aparelho.state === 'running' ? 'Ligado ✓' : `Travado (${aparelho.state})`
+}
+
 export async function tocar(som: Som) {
   if (!sonsLigados()) return
   const ctx = ligar()

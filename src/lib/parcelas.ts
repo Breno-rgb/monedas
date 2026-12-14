@@ -9,7 +9,7 @@ import { somarMeses } from './datas'
 // 100,00 ÷ 12 = 8,33 e sobram 4 centavos → a 1ª parcela fica 8,37 e as outras 8,33,
 // igual loja faz. Assim a soma das parcelas dá exatamente o total.
 
-type Compra = { descricao: string; total: number; categoriaId: string; data: string }
+type Compra = { descricao: string; total: number; categoriaId: string; data: string; venceDia: number | null }
 
 export function dividirEmParcelas(compra: Compra, vezes: number, grupo: string): NovoGasto[] {
   const centavos = Math.round(compra.total * 100)
@@ -25,5 +25,6 @@ export function dividirEmParcelas(compra: Compra, vezes: number, grupo: string):
     parcela: i + 1,
     parcelas: vezes,
     fixo: false,
+    venceDia: compra.venceDia,
   }))
 }

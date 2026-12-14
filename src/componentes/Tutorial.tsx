@@ -25,7 +25,7 @@ const PASSOS: Passo[] = [
   {
     tela: 'gastos',
     titulo: 'Anote cada gasto',
-    texto: 'Coloque com o quê, quanto, o dia e a categoria (escolha uma ou crie uma nova ali mesmo). Parcelado ou de todo mês (aluguel)? Escolha ali e ele entra sozinho nos próximos meses.',
+    texto: 'Coloque com o quê, quanto, o dia e a categoria (escolha uma ou crie uma nova ali mesmo). Parcelado ou de todo mês (aluguel)? Escolha ali. Conta com vencimento ganha um ✓ pra marcar quando pagar. Errou? Toque no gasto pra editar.',
   },
   {
     tela: 'categorias',

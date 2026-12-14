@@ -8,8 +8,9 @@
 // (as regras RLS do supabase/schema.sql), não este arquivo.
 
 import { createClient, type AuthError, type User } from '@supabase/supabase-js'
-import type { Carteira, Categoria, Entrada, Fechamento, Gasto, Membro, NovaEntrada, NovoGasto, Usuario } from './tipos'
+import type { Carteira, Categoria, Entrada, Fechamento, Gasto, Membro, MudancaEntrada, MudancaGasto, NovaEntrada, NovoGasto, Usuario } from './tipos'
 import { CATEGORIAS_PADRAO } from './categorias'
+import { mudarMes, somarMeses } from './datas'
 
 export type EventoDeSessao = 'entrou' | 'saiu' | 'recuperar-senha'
 
@@ -39,6 +40,11 @@ export type Servico = {
   anotar(carteiraId: string, novos: NovoGasto[]): Promise<Gasto[]>
   apagarGastos(ids: string[]): Promise<void>
   pararGasto(id: string, aPartirDe: string): Promise<void> // fixo: para de entrar a partir desse mês
+  editarGastos(ids: string[], mudanca: MudancaGasto): Promise<void>
+  marcarPago(id: string, pagoEm: string[]): Promise<void> // pagoEm = lista nova de meses com ✓
+  editarEntrada(id: string, mudanca: MudancaEntrada): Promise<void>
+  renomearCategoria(id: string, nome: string): Promise<void>
+  moverMeses(gastoIds: string[], entradaIds: string[], meses: number): Promise<void> // 1 = pra frente, -1 = pra trás
   mudarLimite(categoriaId: string, limite: number): Promise<void>
   criarCategoria(carteiraId: string, c: { nome: string; limite: number; cor: string }): Promise<Categoria>
   apagarCategoria(id: string, moverGastosPara: string): Promise<void>
@@ -89,7 +95,7 @@ const nomeDoEmail = (email: string) => email.split('@')[0]
 type LinhaGasto = {
   id: string; descricao: string; valor: number | string; categoria_id: string; data: string
   criado_por: string | null; grupo: string | null; parcela: number | null; parcelas: number | null
-  fixo: boolean; para_em: string | null
+  fixo: boolean; para_em: string | null; vence_dia: number | null; pago_em: string[] | null
 }
 type LinhaCategoria = { id: string; nome: string; limite: number | string; cor: string; fixa: boolean }
 type LinhaEntrada = {
@@ -99,8 +105,19 @@ type LinhaEntrada = {
 const gastoDoBanco = (r: LinhaGasto): Gasto => ({
   id: r.id, descricao: r.descricao, valor: Number(r.valor), categoriaId: r.categoria_id, data: r.data,
   criadoPor: r.criado_por, grupo: r.grupo, parcela: r.parcela, parcelas: r.parcelas,
-  fixo: r.fixo ?? false, paraEm: r.para_em ?? null,
+  fixo: r.fixo ?? false, paraEm: r.para_em ?? null, venceDia: r.vence_dia ?? null, pagoEm: r.pago_em ?? [],
 })
+
+// Mudança com nomes do app → nomes do banco (só os campos que vieram)
+function gastoProBanco(m: MudancaGasto) {
+  const linha: Record<string, unknown> = {}
+  if (m.descricao !== undefined) linha.descricao = m.descricao
+  if (m.valor !== undefined) linha.valor = m.valor
+  if (m.categoriaId !== undefined) linha.categoria_id = m.categoriaId
+  if (m.data !== undefined) linha.data = m.data
+  if (m.venceDia !== undefined) linha.vence_dia = m.venceDia
+  return linha
+}
 const categoriaDoBanco = (r: LinhaCategoria): Categoria => ({
   id: r.id, nome: r.nome, limite: Number(r.limite), cor: r.cor, fixa: r.fixa,
 })
@@ -230,6 +247,7 @@ function criarSupabase(url: string, chave: string): Servico {
       const linhas = novos.map(g => ({
         carteira_id: carteiraId, categoria_id: g.categoriaId, descricao: g.descricao, valor: g.valor,
         data: g.data, criado_por: eu, grupo: g.grupo, parcela: g.parcela, parcelas: g.parcelas, fixo: g.fixo,
+        vence_dia: g.venceDia,
       }))
       const { data, error } = await sb.from('gastos').insert(linhas).select()
       if (error) traduzir(error)
@@ -241,6 +259,27 @@ function criarSupabase(url: string, chave: string): Servico {
     },
     async pararGasto(id, aPartirDe) {
       const { error } = await sb.from('gastos').update({ para_em: aPartirDe }).eq('id', id)
+      if (error) traduzir(error)
+    },
+    async editarGastos(ids, mudanca) {
+      const { error } = await sb.from('gastos').update(gastoProBanco(mudanca)).in('id', ids)
+      if (error) traduzir(error)
+    },
+    async marcarPago(id, pagoEm) {
+      const { error } = await sb.from('gastos').update({ pago_em: pagoEm }).eq('id', id)
+      if (error) traduzir(error)
+    },
+    async editarEntrada(id, mudanca) {
+      const { error } = await sb.from('entradas').update(mudanca).eq('id', id) // os nomes já são iguais aos do banco
+      if (error) traduzir(error)
+    },
+    async renomearCategoria(id, nome) {
+      const { error } = await sb.from('categorias').update({ nome }).eq('id', id)
+      if (error) traduzir(error)
+    },
+    async moverMeses(gastoIds, entradaIds, meses) {
+      // Função do banco (4-contas-e-mover.sql): move tudo de uma vez só
+      const { error } = await sb.rpc('mover_meses', { p_gastos: gastoIds, p_entradas: entradaIds, p_meses: meses })
       if (error) traduzir(error)
     },
     async mudarLimite(categoriaId, limite) {
@@ -390,6 +429,7 @@ function criarDemo(): Servico {
       }
       banco.carteiras[eu.id].entradas ??= [] // carteira de demonstração criada antes das entradas
       banco.carteiras[eu.id].fechamentos ??= []
+      banco.carteiras[eu.id].gastos.forEach(g => { g.pagoEm ??= []; g.venceDia ??= null; g.fixo ??= false; g.paraEm ??= null })
       salvar()
       return structuredClone(banco.carteiras[eu.id])
     },
@@ -397,7 +437,7 @@ function criarDemo(): Servico {
 
     async anotar(carteiraId, novos) {
       const c = carteiraPorId(carteiraId)
-      const criados = novos.map(g => ({ ...g, id: crypto.randomUUID(), criadoPor: banco.sessao, paraEm: null }))
+      const criados = novos.map(g => ({ ...g, id: crypto.randomUUID(), criadoPor: banco.sessao, paraEm: null, pagoEm: [] }))
       c.gastos.push(...criados); salvar()
       return criados
     },
@@ -407,6 +447,33 @@ function criarDemo(): Servico {
     },
     async pararGasto(id, aPartirDe) {
       for (const c of Object.values(banco.carteiras)) c.gastos.forEach(g => { if (g.id === id) g.paraEm = aPartirDe })
+      salvar()
+    },
+    async editarGastos(ids, mudanca) {
+      for (const c of Object.values(banco.carteiras)) c.gastos.forEach(g => { if (ids.includes(g.id)) Object.assign(g, mudanca) })
+      salvar()
+    },
+    async marcarPago(id, pagoEm) {
+      for (const c of Object.values(banco.carteiras)) c.gastos.forEach(g => { if (g.id === id) g.pagoEm = pagoEm })
+      salvar()
+    },
+    async editarEntrada(id, mudanca) {
+      for (const c of Object.values(banco.carteiras)) c.entradas.forEach(e => { if (e.id === id) Object.assign(e, mudanca) })
+      salvar()
+    },
+    async renomearCategoria(id, nome) {
+      for (const c of Object.values(banco.carteiras)) c.categorias.forEach(k => { if (k.id === id) k.nome = nome })
+      salvar()
+    },
+    async moverMeses(gastoIds, entradaIds, meses) {
+      const mover = <T extends { data: string; paraEm: string | null }>(x: T) => {
+        x.data = somarMeses(x.data, meses)
+        if (x.paraEm) x.paraEm = mudarMes(x.paraEm, meses)
+      }
+      for (const c of Object.values(banco.carteiras)) {
+        c.gastos.forEach(g => { if (gastoIds.includes(g.id)) { mover(g); g.pagoEm = g.pagoEm.map(m => mudarMes(m, meses)) } })
+        c.entradas.forEach(e => { if (entradaIds.includes(e.id)) mover(e) })
+      }
       salvar()
     },
     async mudarLimite(categoriaId, limite) {
