@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { Categoria, Gasto } from '../lib/tipos'
 import { paraNumero, reais } from '../lib/dinheiro'
-import { ID_OUTROS } from '../lib/categorias'
 import Pizza from '../componentes/Pizza'
 
 // Tela de categorias: gráfico de pizza do mês + limites que dá pra editar.
@@ -66,15 +65,8 @@ export default function Categorias({ gastosDoMes, categorias, onMudarLimite, onA
               <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: c.cor }} />
               <span className="flex-1 truncate">{c.nome}</span>
               <span className="text-creme/50 text-sm">R$</span>
-              <input
-                type="number"
-                min="0"
-                step="10"
-                value={c.limite}
-                onChange={e => onMudarLimite(c.id, Math.max(0, Number(e.target.value)))}
-                className="bg-couro-claro rounded-lg px-2 py-1.5 w-24 text-right"
-              />
-              {c.id !== ID_OUTROS ? (
+              <CampoLimite valor={c.limite} onSalvar={limite => onMudarLimite(c.id, limite)} />
+              {!c.fixa ? (
                 <button onClick={() => onApagar(c.id)} className="text-creme/40 px-1" aria-label={`Apagar ${c.nome}`}>
                   ✕
                 </button>
@@ -101,5 +93,36 @@ export default function Categorias({ gastosDoMes, categorias, onMudarLimite, onA
         </form>
       </section>
     </div>
+  )
+}
+
+// Campo do limite: enquanto digita, fica só aqui; quando sai do campo (ou aperta Enter),
+// avisa o App pra salvar no banco. Assim não manda uma gravação por tecla.
+function CampoLimite({ valor, onSalvar }: { valor: number; onSalvar: (limite: number) => void }) {
+  const [texto, setTexto] = useState(String(valor).replace('.', ','))
+  const [valorAntes, setValorAntes] = useState(valor)
+
+  // Se o valor mudou lá fora (ex: o seu par mudou o limite), atualiza o campo
+  if (valor !== valorAntes) {
+    setValorAntes(valor)
+    setTexto(String(valor).replace('.', ','))
+  }
+
+  function salvar() {
+    const numero = Math.max(0, paraNumero(texto))
+    if (isNaN(numero)) return setTexto(String(valor).replace('.', ','))
+    if (numero !== valor) onSalvar(numero)
+  }
+
+  return (
+    <input
+      value={texto}
+      onChange={e => setTexto(e.target.value)}
+      onBlur={salvar}
+      onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+      inputMode="decimal"
+      aria-label="Limite do mês"
+      className="bg-couro-claro rounded-lg px-2 py-1.5 w-24 text-right"
+    />
   )
 }

@@ -41,3 +41,12 @@ export function diasRestantesNoMes() {
   const ultimoDia = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
   return ultimoDia - d.getDate() + 1
 }
+
+// Mesma data, N meses depois. Se o dia não existir no mês (31/02), usa o último dia.
+// "2026-01-31" + 1 = "2026-02-28"
+export function somarMeses(data: string, quanto: number) {
+  const [ano, m, dia] = data.split('-').map(Number)
+  const primeiro = new Date(ano, m - 1 + quanto, 1)
+  const ultimoDia = new Date(primeiro.getFullYear(), primeiro.getMonth() + 1, 0).getDate()
+  return `${primeiro.getFullYear()}-${doisDigitos(primeiro.getMonth() + 1)}-${doisDigitos(Math.min(dia, ultimoDia))}`
+}

@@ -1,8 +1,8 @@
 // Service worker do Monedas: o "porteiro" entre o app e a internet.
-// Guarda o app pra ele abrir mesmo sem internet (os gastos ficam no aparelho).
+// Guarda as telas do app pra ele abrir rápido. Os gastos vêm do banco (precisa de internet).
 // Estratégia: tenta a internet primeiro; se não tiver, usa a cópia guardada.
 
-const CACHE = 'monedas-v1'
+const CACHE = 'monedas-v2'
 
 self.addEventListener('install', () => self.skipWaiting())
 
