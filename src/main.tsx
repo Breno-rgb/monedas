@@ -4,6 +4,7 @@ import '@fontsource/baloo-2/500.css' // a letra do app (3 grossuras)
 import '@fontsource/baloo-2/700.css'
 import '@fontsource/baloo-2/800.css'
 import './index.css'
+import './lib/instalar' // começa a escutar o "dá pra instalar" do navegador
 import App from './App.tsx'
 
 // Liga o app: coloca o <App /> dentro da <div id="root"> do index.html

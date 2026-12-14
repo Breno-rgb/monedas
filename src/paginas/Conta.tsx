@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { Membro, Usuario } from '../lib/tipos'
 import { ligarSons, sonsLigados } from '../lib/aparelho'
 import { estadoDoSom, tocar } from '../lib/sons'
+import InstalarApp from '../componentes/InstalarApp'
 
 type Props = {
   usuario: Usuario
@@ -105,6 +106,8 @@ export default function Conta({ usuario, membros, onCriarConvite, onSairDaCartei
         )}
         {erro && <p role="alert" className="text-sm text-perigo font-bold">{erro}</p>}
       </section>
+
+      <InstalarApp />
 
       {/* Ajustes */}
       <section className="bg-couro rounded-3xl p-5 flex flex-col gap-4">

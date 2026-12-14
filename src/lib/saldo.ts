@@ -1,4 +1,4 @@
-import type { Entrada, Fechamento, Gasto } from './tipos'
+import type { Categoria, Entrada, Fechamento, Gasto } from './tipos'
 import { mesDe, mesesEntre, mudarMes, somarMeses } from './datas'
 
 // AS CONTAS DO DINHEIRO. Só funções "puras": recebem listas, devolvem números.
@@ -62,9 +62,67 @@ const arredondar = (n: number) => Math.round(n * 100) / 100
 export const totalGuardado = (fechamentos: Fechamento[]) =>
   arredondar(fechamentos.reduce((soma, f) => soma + Math.max(f.guardado, 0), 0))
 
-// ---------- contas a pagar (gastos com vencimento) ----------
-// Gasto SEM vencimento (mercado, lanche) já conta como pago.
-// Gasto COM vencimento é uma "conta": fica em aberto até ganhar o ✓ daquele mês.
-export const ehConta = (g: Gasto) => g.venceDia !== null
-export const contaPaga = (g: Gasto, mes: string) => !ehConta(g) || g.pagoEm.includes(mes)
-export const contasEmAberto = (gastos: Gasto[], mes: string) => gastosDoMes(gastos, mes).filter(g => !contaPaga(g, mes))
+// ---------- contas a pagar ----------
+// Um gasto vira CONTA quando tem vencimento: o dele (1 a 31) ou o da categoria (se o dele estiver vazio).
+// Gasto com vencimento 0, ou sem nada, é gasto comum: já conta como pago.
+//
+// Categoria com vencimento junta seus gastos numa conta só ("Cartão de crédito: 5 compras, dia 10").
+// Se a categoria é "mês seguinte" (cartão), as compras de dezembro aparecem na fatura de JANEIRO.
+
+export type Conta = {
+  chave: string
+  nome: string
+  valor: number
+  venceDia: number
+  mesPagamento: string // mês em que vence (e em que ganha o ✓)
+  gastos: Gasto[] // o que tem dentro (1 gasto, ou as compras da fatura)
+  pago: boolean
+  fatura: boolean // true = junta os gastos de uma categoria
+}
+
+export const vencimentoProprio = (g: Gasto) => (g.venceDia ?? 0) > 0
+
+export function contasDoMes(gastos: Gasto[], categorias: Categoria[], mes: string): Conta[] {
+  const contas: Conta[] = []
+  // 1. Gastos com vencimento só deles: uma conta cada
+  for (const g of gastosDoMes(gastos, mes).filter(vencimentoProprio)) {
+    contas.push({ chave: g.id, nome: g.descricao, valor: g.valor, venceDia: g.venceDia!, mesPagamento: mes, gastos: [g], pago: g.pagoEm.includes(mes), fatura: false })
+  }
+  // 2. Categorias com vencimento: juntam os gastos delas (cartão: os do mês anterior)
+  for (const c of categorias.filter(k => k.venceDia)) {
+    const mesDasCompras = c.mesSeguinte ? mudarMes(mes, -1) : mes
+    const itens = gastosDoMes(gastos, mesDasCompras).filter(g => g.categoriaId === c.id && g.venceDia === null)
+    if (itens.length === 0) continue
+    contas.push({
+      chave: `${c.id}-${mes}`,
+      nome: c.mesSeguinte ? `Fatura ${c.nome}` : c.nome,
+      valor: Math.round(somar(itens) * 100) / 100,
+      venceDia: c.venceDia!,
+      mesPagamento: mes,
+      gastos: itens,
+      pago: itens.every(g => g.pagoEm.includes(mes)),
+      fatura: true,
+    })
+  }
+  // Em aberto primeiro (pelo dia), depois as pagas
+  return contas.sort((a, b) => Number(a.pago) - Number(b.pago) || a.venceDia - b.venceDia)
+}
+
+export const contasEmAberto = (gastos: Gasto[], categorias: Categoria[], mes: string) =>
+  contasDoMes(gastos, categorias, mes).filter(c => !c.pago)
+
+// Situação de UM gasto na lista de gastos do mês
+export type Situacao =
+  | { tipo: 'comum' } // sem vencimento
+  | { tipo: 'conta'; pago: boolean; venceDia: number } // vencimento próprio: tem ✓ ali mesmo
+  | { tipo: 'categoria'; pago: boolean; venceDia: number; mesPagamento: string } // vai na conta/fatura da categoria
+
+export function situacao(g: Gasto, categorias: Categoria[], mes: string): Situacao {
+  if (vencimentoProprio(g)) return { tipo: 'conta', pago: g.pagoEm.includes(mes), venceDia: g.venceDia! }
+  const c = categorias.find(k => k.id === g.categoriaId)
+  if (g.venceDia === null && c?.venceDia) {
+    const mesPagamento = c.mesSeguinte ? mudarMes(mes, 1) : mes
+    return { tipo: 'categoria', pago: g.pagoEm.includes(mesPagamento), venceDia: c.venceDia, mesPagamento }
+  }
+  return { tipo: 'comum' }
+}

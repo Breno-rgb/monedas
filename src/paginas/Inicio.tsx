@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import type { Categoria, Tela } from '../lib/tipos'
-import { contaPaga, type GastoNoMes, type Resumo } from '../lib/saldo'
+import type { Conta, GastoNoMes, Resumo } from '../lib/saldo'
 import { reais } from '../lib/dinheiro'
 import { diasRestantesNoMes, hoje, mesDe } from '../lib/datas'
 import BarraLimite from '../componentes/BarraLimite'
@@ -16,11 +17,13 @@ type Props = {
   ehMesAtual: boolean
   guardado: number // total guardado nos fechamentos de mês
   irPara: (tela: Tela) => void
-  onMarcarPago: (gasto: GastoNoMes, pago: boolean) => void
+  contas: Conta[] // contas a pagar deste mês (lib/saldo.ts → contasDoMes)
+  onMarcarPago: (conta: Conta, pago: boolean) => void
   natal: boolean // mostra a touca do Noel no cartão principal
 }
 
-export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtual, guardado, irPara, onMarcarPago, natal }: Props) {
+export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtual, guardado, irPara, contas, onMarcarPago, natal }: Props) {
+  const [todasAsContas, setTodasAsContas] = useState(false) // lista de contas aberta inteira?
   // CONTAS: tudo calculado a partir do resumo (lib/saldo.ts)
   const { comecou, sobraAnterior, entrou, gastou, saldo } = resumo
   const disponivel = entrou + Math.max(sobraAnterior, 0) // dinheiro que dava pra usar neste mês
@@ -33,11 +36,8 @@ export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtua
     .sort((a, b) => b.valor - a.valor)
   const maior = porCategoria[0]?.valor ?? 0
 
-  // Contas a pagar do mês: as em aberto primeiro (pelo dia do vencimento), depois as pagas
-  const contas = gastosDoMes
-    .filter(g => g.venceDia !== null)
-    .map(g => ({ ...g, pago: contaPaga(g, mes) }))
-    .sort((a, b) => Number(a.pago) - Number(b.pago) || (a.venceDia ?? 0) - (b.venceDia ?? 0))
+  // Contas a pagar: já vêm em ordem (em aberto primeiro, pelo dia). Mostra 6 e um "ver todas".
+  const contasVisiveis = todasAsContas ? contas : contas.slice(0, 6)
   const faltaPagar = contas.filter(c => !c.pago).reduce((soma, c) => soma + c.valor, 0)
   const diaDeHoje = mes === mesDe(hoje()) ? Number(hoje().slice(8)) : mes < mesDe(hoje()) ? 99 : 0
 
@@ -119,20 +119,23 @@ export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtua
             </span>
           </div>
           <ul className="flex flex-col gap-2">
-            {contas.map(c => {
-              const vencida = !c.pago && diaDeHoje > (c.venceDia ?? 0)
+            {contasVisiveis.map(c => {
+              const vencida = !c.pago && diaDeHoje > c.venceDia
               return (
-                <li key={c.id} className="flex items-center gap-3">
+                <li key={c.chave} className="flex items-center gap-3">
                   <button
                     onClick={() => onMarcarPago(c, !c.pago)}
                     role="checkbox"
                     aria-checked={c.pago}
-                    aria-label={c.pago ? `${c.descricao} pago. Desmarcar` : `Marcar ${c.descricao} como pago`}
+                    aria-label={c.pago ? `${c.nome} pago. Desmarcar` : `Marcar ${c.nome} como pago`}
                     className={`w-7 h-7 rounded-full shrink-0 border-2 grid place-items-center font-bold ${c.pago ? 'bg-dourado border-dourado text-couro-escuro' : 'border-creme/40'}`}
                   >
                     {c.pago && '✓'}
                   </button>
-                  <span className={`flex-1 truncate ${c.pago ? 'text-creme/50 line-through' : ''}`}>{c.descricao}</span>
+                  <span className={`flex-1 min-w-0 truncate ${c.pago ? 'text-creme/50 line-through' : ''}`}>
+                    {c.nome}
+                    {c.fatura && <span className="text-xs text-creme/50 no-underline"> · {c.gastos.length} {c.gastos.length === 1 ? 'gasto' : 'gastos'}</span>}
+                  </span>
                   <span className={`text-xs ${vencida ? 'text-perigo font-bold' : 'text-creme/60'}`}>
                     {c.pago ? 'pago' : vencida ? `venceu dia ${c.venceDia}` : `dia ${c.venceDia}`}
                   </span>
@@ -141,6 +144,11 @@ export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtua
               )
             })}
           </ul>
+          {contas.length > 6 && (
+            <button onClick={() => setTodasAsContas(!todasAsContas)} className="w-full text-sm text-dourado-claro mt-3 underline underline-offset-4">
+              {todasAsContas ? 'Mostrar menos' : `Ver todas (${contas.length})`}
+            </button>
+          )}
         </section>
       )}
 

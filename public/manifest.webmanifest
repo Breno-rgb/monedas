@@ -1,7 +1,8 @@
 {
   "name": "Monedas",
   "short_name": "Monedas",
-  "description": "Controle quanto ainda dá pra gastar no mês.",
+  "description": "Controle quanto ainda dá pra gastar no mês, sozinho ou a dois.",
+  "categories": ["finance", "productivity"],
   "lang": "pt-BR",
   "id": "/",
   "start_url": "/",

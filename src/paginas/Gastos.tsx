@@ -3,8 +3,9 @@ import type { Categoria, Membro } from '../lib/tipos'
 import type { GastoNoMes } from '../lib/saldo'
 import { paraNumero, reais } from '../lib/dinheiro'
 import { dataCurta, hoje, mesDe, mudarMes, nomeDoMes } from '../lib/datas'
-import { contaPaga } from '../lib/saldo'
-import { DIAS } from '../lib/datas'
+import { situacao } from '../lib/saldo'
+import type { ItemMover } from '../lib/mover'
+import OpcoesVencimento from '../componentes/OpcoesVencimento'
 
 // Tela de gastos: formulário pra anotar (uma vez, parcelado ou todo mês), a lista do mês
 // (toque no gasto pra editar; ✓ nas contas com vencimento) e o "mover lançamentos de mês".
@@ -26,9 +27,9 @@ type Props = {
   onAnotar: (compra: Compra, vezes: number) => Promise<string> // vezes = 1 é à vista. Devolve o id da categoria usada
   onApagar: (gasto: GastoNoMes, todos: boolean) => void // todos = todas as parcelas / todos os meses
   onEditar: (gasto: GastoNoMes) => void
-  onMarcarPago: (gasto: GastoNoMes, pago: boolean) => void
-  mover: { compras: number; entradas: number } // quantos lançamentos começaram neste mês
-  onMover: (meses: number, comEntradas: boolean) => Promise<void>
+  onMarcarPago: (gasto: GastoNoMes, pago: boolean, mesPagamento: string) => void
+  itensMover: ItemMover[] // o que pode ser movido deste mês (lib/mover.ts)
+  onMover: (meses: number, itens: ItemMover[]) => Promise<void>
 }
 
 const OPCOES_DE_VEZES = Array.from({ length: 23 }, (_, i) => i + 2) // 2x até 24x
@@ -36,7 +37,7 @@ const OPCOES_DE_VEZES = Array.from({ length: 23 }, (_, i) => i + 2) // 2x até 2
 type Tipo = 'uma-vez' | 'parcelado' | 'fixo'
 
 export default function Gastos(props: Props) {
-  const { gastosDoMes, mes, categorias, membros, meuId, onAnotar, onApagar, onEditar, onMarcarPago, mover, onMover } = props
+  const { gastosDoMes, mes, categorias, membros, meuId, onAnotar, onApagar, onEditar, onMarcarPago, itensMover, onMover } = props
   // MEMÓRIA desta tela: o que está sendo digitado
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
@@ -48,7 +49,7 @@ export default function Gastos(props: Props) {
   const [aPartirDe, setAPartirDe] = useState('') // '' = a 1ª parcela é no mês da data
   const [venceDia, setVenceDia] = useState<number | null>(null)
   const [movendo, setMovendo] = useState(false) // abriu o painel "mover lançamentos"
-  const [comEntradas, setComEntradas] = useState(true)
+  const [escolhidos, setEscolhidos] = useState<Set<string>>(new Set()) // itens marcados pra mover
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
   const [perguntandoId, setPerguntandoId] = useState<string | null>(null) // parcelado/fixo que pediu pra apagar
@@ -194,13 +195,8 @@ export default function Gastos(props: Props) {
         )}
 
         {/* Conta a pagar: com vencimento, ganha o ✓ de pago */}
-        <select value={venceDia ?? ''} onChange={e => setVenceDia(e.target.value ? Number(e.target.value) : null)} className={campo} aria-label="Vencimento">
-          <option value="">Sem vencimento (já paguei)</option>
-          {DIAS.map(d => (
-            <option key={d} value={d}>
-              Conta a pagar: vence dia {d}
-            </option>
-          ))}
+        <select value={venceDia ?? ''} onChange={e => setVenceDia(e.target.value === '' ? null : Number(e.target.value))} className={campo} aria-label="Vencimento">
+          <OpcoesVencimento categoria={porId.get(escolhida)} />
         </select>
 
         {erro && <p role="alert" className="text-sm text-perigo font-bold">{erro}</p>}
@@ -215,14 +211,16 @@ export default function Gastos(props: Props) {
         <ul className="flex flex-col gap-2">
           {ordenados.map(gasto => {
             const categoria = porId.get(gasto.categoriaId)
-            const pago = contaPaga(gasto, mes)
-            const vencida = !pago && gasto.venceDia !== null && hojeNoMes > gasto.venceDia
+            // comum (sem vencimento) · conta (vencimento só dele, ✓ aqui) · categoria (vai na conta/fatura da categoria)
+            const sit = situacao(gasto, categorias, mes)
+            const pago = sit.tipo !== 'comum' && sit.pago
+            const vencida = sit.tipo === 'conta' && !pago && hojeNoMes > sit.venceDia
             return (
               <li key={gasto.id} className="bg-couro-escuro/60 rounded-xl px-4 py-3">
                 <div className="flex items-center gap-3">
-                  {gasto.venceDia !== null ? (
+                  {sit.tipo === 'conta' ? (
                     <button
-                      onClick={() => onMarcarPago(gasto, !pago)}
+                      onClick={() => onMarcarPago(gasto, !pago, mes)}
                       role="checkbox"
                       aria-checked={pago}
                       aria-label={pago ? 'Pago. Desmarcar' : 'Marcar como pago'}
@@ -244,9 +242,17 @@ export default function Gastos(props: Props) {
                       {gasto.fixo && ' · todo mês'}
                       {casal && ` · por ${nomeDe(gasto.criadoPor)}`}
                     </p>
-                    {gasto.venceDia !== null && (
+                    {sit.tipo === 'conta' && (
                       <p className={`text-xs font-bold ${pago ? 'text-dourado-claro' : vencida ? 'text-perigo' : 'text-creme/70'}`}>
-                        {pago ? 'Pago ✓' : vencida ? `Venceu dia ${gasto.venceDia}!` : `Vence dia ${gasto.venceDia}`}
+                        {pago ? 'Pago ✓' : vencida ? `Venceu dia ${sit.venceDia}!` : `Vence dia ${sit.venceDia}`}
+                      </p>
+                    )}
+                    {sit.tipo === 'categoria' && (
+                      <p className={`text-xs font-bold ${pago ? 'text-dourado-claro' : 'text-creme/70'}`}>
+                        {sit.mesPagamento !== mes
+                          ? `Na fatura de ${nomeDoMes(sit.mesPagamento).split(' ')[0].toLowerCase()} (dia ${sit.venceDia})`
+                          : `Vence dia ${sit.venceDia} com ${categoria?.nome ?? 'a categoria'}`}
+                        {pago && ' · pago ✓'}
                       </p>
                     )}
                   </button>
@@ -281,33 +287,70 @@ export default function Gastos(props: Props) {
         </ul>
       </section>
 
-      {/* Lançou tudo no mês errado? Move os lançamentos que começaram neste mês */}
-      {mover.compras + mover.entradas > 0 && (
+      {/* Lançou no mês errado? Escolhe o que mover (já vem tudo marcado) */}
+      {itensMover.length > 0 && (
         <section className="bg-couro rounded-3xl p-5 flex flex-col gap-3">
           {!movendo ? (
-            <button onClick={() => setMovendo(true)} className="text-sm text-creme/70 underline underline-offset-4">
+            <button onClick={() => { setMovendo(true); setEscolhidos(new Set(itensMover.map(i => i.chave))) }} className="text-sm text-creme/70 underline underline-offset-4">
               Lançou no mês errado? Mover lançamentos de {nomeDoMes(mes).split(' ')[0]}
             </button>
           ) : (
             <>
-              <h3 className="font-bold">Mover lançamentos de {nomeDoMes(mes).split(' ')[0]}</h3>
-              <p className="text-sm text-creme/70">
-                Vão juntos {mover.compras} {mover.compras === 1 ? 'gasto' : 'gastos'} (parcelamentos inteiros e fixos que começaram neste mês).
-              </p>
-              {mover.entradas > 0 && (
-                <label className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input type="checkbox" checked={comEntradas} onChange={e => setComEntradas(e.target.checked)} className="w-5 h-5 accent-dourado" />
-                  Mover também {mover.entradas} {mover.entradas === 1 ? 'entrada' : 'entradas'}
-                </label>
-              )}
+              <div className="flex justify-between items-baseline">
+                <h3 className="font-bold">Mover de {nomeDoMes(mes).split(' ')[0]}</h3>
+                <button
+                  onClick={() => setEscolhidos(escolhidos.size === itensMover.length ? new Set() : new Set(itensMover.map(i => i.chave)))}
+                  className="text-xs text-dourado-claro underline underline-offset-4"
+                >
+                  {escolhidos.size === itensMover.length ? 'Desmarcar todos' : 'Marcar todos'}
+                </button>
+              </div>
+              <ul className="flex flex-col gap-1 max-h-72 overflow-y-auto">
+                {itensMover.map(item => (
+                  <li key={item.chave}>
+                    <label className="flex items-center gap-3 py-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={escolhidos.has(item.chave)}
+                        onChange={() => {
+                          const novo = new Set(escolhidos)
+                          if (novo.has(item.chave)) novo.delete(item.chave)
+                          else novo.add(item.chave)
+                          setEscolhidos(novo)
+                        }}
+                        className="w-5 h-5 accent-dourado shrink-0"
+                      />
+                      <span className="flex-1 min-w-0 truncate">
+                        {item.nome}
+                        {item.detalhe && <span className="text-xs text-creme/50"> · {item.detalhe}</span>}
+                      </span>
+                      <span className={`text-sm font-bold ${item.entradaIds.length ? 'text-dourado-claro' : ''}`}>
+                        {item.entradaIds.length ? '+ ' : ''}R$ {reais(item.valor)}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-creme/50">Parcelado vai inteiro (todas as parcelas andam juntas).</p>
               <div className="grid grid-cols-2 gap-2">
-                <button onClick={() => onMover(-1, comEntradas).then(() => setMovendo(false))} className="bg-couro-claro rounded-xl py-3 font-bold">
+                <button
+                  disabled={escolhidos.size === 0}
+                  onClick={() => onMover(-1, itensMover.filter(i => escolhidos.has(i.chave))).then(() => setMovendo(false))}
+                  className="bg-couro-claro rounded-xl py-3 font-bold disabled:opacity-40"
+                >
                   ← {nomeDoMes(mudarMes(mes, -1)).split(' ')[0]}
                 </button>
-                <button onClick={() => onMover(1, comEntradas).then(() => setMovendo(false))} className="bg-roxo rounded-xl py-3 font-bold">
+                <button
+                  disabled={escolhidos.size === 0}
+                  onClick={() => onMover(1, itensMover.filter(i => escolhidos.has(i.chave))).then(() => setMovendo(false))}
+                  className="bg-roxo rounded-xl py-3 font-bold disabled:opacity-40"
+                >
                   {nomeDoMes(mudarMes(mes, 1)).split(' ')[0]} →
                 </button>
               </div>
+              <p className="text-xs text-creme/60 text-center -mt-1">
+                {escolhidos.size} {escolhidos.size === 1 ? 'selecionado' : 'selecionados'}
+              </p>
               <button onClick={() => setMovendo(false)} className="text-creme/60 underline underline-offset-4 text-sm">Cancelar</button>
             </>
           )}

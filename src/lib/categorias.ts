@@ -2,7 +2,7 @@ import type { Categoria } from './tipos'
 
 // As categorias que toda carteira nova ganha (o banco cria igualzinho, no schema.sql).
 // Aqui é usado no modo demonstração, que não tem banco.
-export const CATEGORIAS_PADRAO: Omit<Categoria, 'id'>[] = [
+export const CATEGORIAS_PADRAO: Omit<Categoria, 'id' | 'venceDia' | 'mesSeguinte'>[] = [
   { nome: 'Mercado', limite: 300, cor: '#D4A64A', fixa: false },
   { nome: 'Transporte', limite: 150, cor: '#5B8DB8', fixa: false },
   { nome: 'Comida fora', limite: 100, cor: '#C8643B', fixa: false },

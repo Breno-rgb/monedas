@@ -1,12 +1,20 @@
 // Janela de EDITAR um gasto ou uma entrada (nome, valor, data, categoria, vencimento).
 // Serve pros dois: os campos de categoria e vencimento só aparecem se a tela mandar.
 // Pra parcelado e fixo, pergunta até onde a mudança vale ("alcance").
+// No gasto dá pra TROCAR O TIPO (uma vez / parcelado / todo mês): aí ele é recriado do jeito novo.
 import { useState } from 'react'
 import type { Categoria } from '../lib/tipos'
 import { paraNumero, reais } from '../lib/dinheiro'
-import { DIAS } from '../lib/datas'
+import OpcoesVencimento from './OpcoesVencimento'
+import { mesDe, mudarMes, nomeDoMes } from '../lib/datas'
 
-export type Campos = { descricao: string; valor: number; data: string; categoriaId?: string; venceDia?: number | null }
+export type Tipo = 'uma-vez' | 'parcelado' | 'fixo'
+// Como o gasto está hoje (total = soma das parcelas; dataBase = data da compra)
+export type TipoAtual = { tipo: Tipo; vezes: number; aPartirDe: string; total: number; dataBase: string }
+export type Campos = {
+  descricao: string; valor: number; data: string; categoriaId?: string; venceDia?: number | null
+  conversao?: { tipo: Tipo; vezes: number; aPartirDe: string } // veio = trocou o tipo (valor = total)
+}
 export type Alcance = 'este' | 'todos'
 
 type Props = {
@@ -18,16 +26,57 @@ type Props = {
   alcance?: { pergunta: string; este: string; todos: string } // parcelado/fixo
   onSalvar: (campos: Campos, alcance: Alcance) => Promise<void>
   onFechar: () => void
+  tipo?: TipoAtual // veio = mostra "Uma vez / Parcelado / Todo mês" (só gasto)
 }
 
+const VEZES = Array.from({ length: 47 }, (_, i) => i + 2) // 2x a 48x
 
-export default function Editar({ titulo, inicial, categorias, comVencimento, mostrarData, alcance, onSalvar, onFechar }: Props) {
+
+export default function Editar({ titulo, inicial, categorias, comVencimento, mostrarData, alcance, onSalvar, onFechar, tipo: atual }: Props) {
   const [descricao, setDescricao] = useState(inicial.descricao)
   const [valor, setValor] = useState(reais(inicial.valor))
   const [data, setData] = useState(inicial.data)
   const [categoriaId, setCategoriaId] = useState(inicial.categoriaId ?? '')
   const [venceDia, setVenceDia] = useState(inicial.venceDia ?? null)
   const [qual, setQual] = useState<Alcance>('este')
+  const [tipo, setTipo] = useState<Tipo | undefined>(atual?.tipo)
+  const [vezes, setVezes] = useState(atual?.vezes ?? 12)
+  const [aPartirDe, setAPartirDe] = useState(atual?.aPartirDe ?? '')
+  // Trocou o tipo (ou as vezes / 1ª parcela)? Então o gasto vai ser recriado do jeito novo
+  const mudouTipo =
+    !!atual && (tipo !== atual.tipo || (tipo === 'parcelado' && (vezes !== atual.vezes || aPartirDe !== atual.aPartirDe)))
+
+  // Mudou as vezes ou a 1ª parcela de um parcelado: o valor vira o TOTAL (ou volta a ser a parcela, se voltou ao original)
+  function mudarParcelamento(novasVezes: number, novoInicio: string) {
+    if (!atual) return
+    setVezes(novasVezes)
+    setAPartirDe(novoInicio)
+    const original = tipo === atual.tipo && novasVezes === atual.vezes && novoInicio === atual.aPartirDe
+    if (original) {
+      setValor(reais(inicial.valor))
+      setData(inicial.data)
+    } else if (!mudouTipo) {
+      setValor(reais(atual.total))
+      setData(atual.dataBase)
+    }
+  }
+
+  function trocarTipo(novo: Tipo) {
+    if (!atual) return
+    setTipo(novo)
+    if (novo === atual.tipo) {
+      // voltou pro tipo original: volta os valores originais
+      setValor(reais(inicial.valor))
+      setData(inicial.data)
+      setVezes(atual.vezes)
+      setAPartirDe(atual.aPartirDe)
+    } else {
+      // tipo novo: o valor passa a ser o TOTAL da compra, e a data a da compra
+      setValor(reais(atual.total))
+      setData(atual.dataBase)
+      if (novo === 'parcelado') setAPartirDe(mesDe(atual.dataBase))
+    }
+  }
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
 
@@ -37,7 +86,13 @@ export default function Editar({ titulo, inicial, categorias, comVencimento, mos
     if (isNaN(numero) || numero <= 0) return setErro('Coloque um valor maior que zero.')
     setSalvando(true)
     try {
-      await onSalvar({ descricao: descricao.trim(), valor: numero, data, categoriaId: categorias ? categoriaId : undefined, venceDia: comVencimento ? venceDia : undefined }, qual)
+      await onSalvar(
+        {
+          descricao: descricao.trim(), valor: numero, data, categoriaId: categorias ? categoriaId : undefined, venceDia: comVencimento ? venceDia : undefined,
+          conversao: mudouTipo && tipo ? { tipo, vezes, aPartirDe } : undefined,
+        },
+        qual,
+      )
       onFechar()
     } catch (falha) {
       setErro((falha as Error).message)
@@ -63,16 +118,66 @@ export default function Editar({ titulo, inicial, categorias, comVencimento, mos
       >
         <h2 className="text-xl font-extrabold">{titulo}</h2>
 
+        {atual && (
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Tipo do gasto">
+            {(
+              [
+                ['uma-vez', 'Uma vez'],
+                ['parcelado', 'Parcelado'],
+                ['fixo', 'Todo mês 🔁'],
+              ] as const
+            ).map(([valorTipo, nome]) => (
+              <button
+                key={valorTipo}
+                type="button"
+                role="radio"
+                aria-checked={tipo === valorTipo}
+                onClick={() => trocarTipo(valorTipo)}
+                className={`rounded-xl py-2 text-sm font-bold ${tipo === valorTipo ? 'bg-dourado text-couro-escuro' : 'bg-couro-claro text-creme/80'}`}
+              >
+                {nome}
+              </button>
+            ))}
+          </div>
+        )}
+        {tipo === 'parcelado' && (
+          <div className="grid grid-cols-2 gap-3">
+            <select value={vezes} onChange={e => mudarParcelamento(Number(e.target.value), aPartirDe)} className={campo} aria-label="Quantas vezes">
+              {VEZES.map(n => (
+                <option key={n} value={n}>
+                  {n}x
+                </option>
+              ))}
+            </select>
+            <select value={aPartirDe} onChange={e => mudarParcelamento(vezes, e.target.value)} className={campo} aria-label="1ª parcela em">
+              {Array.from({ length: 13 }, (_, i) => mudarMes(mesDe(data), i)).map(m => (
+                <option key={m} value={m}>
+                  1ª em {nomeDoMes(m).split(' ')[0].toLowerCase()}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {mudouTipo && (
+          <p className="text-xs text-dourado-claro -mt-1">
+            {tipo === 'uma-vez'
+              ? 'Vai ficar uma vez só, na data abaixo (sai dos outros meses).'
+              : tipo === 'fixo'
+                ? 'Vai entrar todo mês, a partir da data abaixo.'
+                : `Vai virar ${vezes}x do valor total, a partir de ${nomeDoMes(aPartirDe).split(' ')[0].toLowerCase()}.`}
+          </p>
+        )}
+
         <p className={rotulo}>Nome</p>
         <input value={descricao} onChange={e => setDescricao(e.target.value)} maxLength={80} className={campo} />
-        <div className={`grid gap-3 ${mostrarData ? 'grid-cols-2' : ''}`}>
+        <div className={`grid gap-3 ${mostrarData || mudouTipo ? 'grid-cols-2' : ''}`}>
           <div className="flex flex-col gap-1">
-            <span className="text-xs text-creme/60">Valor</span>
+            <span className="text-xs text-creme/60">{mudouTipo && tipo === 'parcelado' ? 'Valor total' : 'Valor'}</span>
             <input value={valor} onChange={e => setValor(e.target.value)} inputMode="decimal" className={campo} />
           </div>
-          {mostrarData && (
+          {(mostrarData || mudouTipo) && (
             <div className="flex flex-col gap-1">
-              <span className="text-xs text-creme/60">Data</span>
+              <span className="text-xs text-creme/60">{mudouTipo ? 'Data da compra' : 'Data'}</span>
               <input type="date" value={data} onChange={e => setData(e.target.value)} className={campo} />
             </div>
           )}
@@ -92,18 +197,14 @@ export default function Editar({ titulo, inicial, categorias, comVencimento, mos
         {comVencimento && (
           <>
             <p className={rotulo}>Vencimento</p>
-            <select value={venceDia ?? ''} onChange={e => setVenceDia(e.target.value ? Number(e.target.value) : null)} className={campo}>
-              <option value="">Sem vencimento (já pago)</option>
-              {DIAS.map(d => (
-                <option key={d} value={d}>
-                  Vence dia {d}
-                </option>
-              ))}
+            <select value={venceDia ?? ''} onChange={e => setVenceDia(e.target.value === '' ? null : Number(e.target.value))} className={campo}>
+              <OpcoesVencimento categoria={categorias?.find(c => c.id === categoriaId)} />
             </select>
+
           </>
         )}
 
-        {alcance && (
+        {alcance && !mudouTipo && (
           <div className="flex flex-col gap-2 mt-1">
             <p className="text-sm text-creme/80">{alcance.pergunta}</p>
             {(['este', 'todos'] as const).map(op => (

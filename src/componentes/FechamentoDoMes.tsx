@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { paraNumero, reais } from '../lib/dinheiro'
 import { nomeDoMes } from '../lib/datas'
-import type { GastoNoMes } from '../lib/saldo'
+import type { Conta } from '../lib/saldo'
 
 type Props = {
   mes: string // o mês que fechou, ex: "2026-12"
@@ -12,7 +12,7 @@ type Props = {
   onDecidir: (guardado: number) => void // quanto NÃO passa pro mês seguinte
   onConferir: (tela: 'gastos' | 'entradas') => void // "esqueci de anotar algo"
   onDepois: () => void
-  contasAbertas: GastoNoMes[] // contas do mês que fechou que ficaram sem ✓
+  contasAbertas: Conta[] // contas do mês que fechou que ficaram sem ✓
   onPagarTodas: () => void
 }
 
@@ -44,8 +44,8 @@ export default function FechamentoDoMes({ mes, saldo, onDecidir, onConferir, onD
             <p className="font-bold">Antes: {contasAbertas.length === 1 ? 'esta conta ficou' : 'estas contas ficaram'} sem ✓ de pago</p>
             <ul className="text-creme/80">
               {contasAbertas.map(c => (
-                <li key={c.id} className="flex justify-between">
-                  <span>{c.descricao}</span>
+                <li key={c.chave} className="flex justify-between gap-2">
+                  <span className="truncate">{c.nome}</span>
                   <span>R$ {reais(c.valor)}</span>
                 </li>
               ))}

@@ -4,8 +4,8 @@ import { dados, type Mudanca } from './lib/dados'
 import { categoriaOutros, proximaCor } from './lib/categorias'
 import { hoje, mesDe, mesesEntre, mudarMes, nomeDoMes, somarMeses } from './lib/datas'
 import { dividirEmParcelas } from './lib/parcelas'
-import { contasEmAberto, entradasDoMes, gastosDoMes as doMes, resumoDoMes, totalGuardado, type EntradaNoMes, type GastoNoMes } from './lib/saldo'
-import { lancamentosDoMes } from './lib/mover'
+import { contasDoMes, contasEmAberto, entradasDoMes, gastosDoMes as doMes, resumoDoMes, totalGuardado, type EntradaNoMes, type GastoNoMes } from './lib/saldo'
+import { lancamentosDoMes, type ItemMover } from './lib/mover'
 import { reais } from './lib/dinheiro'
 import { tocar } from './lib/sons'
 import {
@@ -14,7 +14,7 @@ import {
 import Menu from './componentes/Menu'
 import Tutorial from './componentes/Tutorial'
 import FechamentoDoMes from './componentes/FechamentoDoMes'
-import Editar, { type Alcance, type Campos } from './componentes/Editar'
+import Editar, { type Alcance, type Campos, type TipoAtual } from './componentes/Editar'
 import { Neve } from './componentes/Natal'
 import { ehNatal } from './lib/natal'
 import Inicio from './paginas/Inicio'
@@ -185,9 +185,10 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     setMes(mudarMes(mes, quanto))
   }
 
-  // Devolve o id da categoria usada (pra tela deixar ela escolhida no próximo gasto)
-  async function anotar(compra: Compra, vezes: number): Promise<string> {
-    if (!carteira) return compra.categoriaId
+  // Cria o(s) gasto(s) de uma compra: categoria nova (se tiver), à vista / parcelado / fixo.
+  // Usado ao anotar e ao trocar o tipo de um gasto na edição.
+  async function criarGastos(compra: Compra, vezes: number) {
+    if (!carteira) throw new Error('Carteira não carregada.')
     // 1. Categoria nova, criada ali no formulário? Cria primeiro (se já existir com esse nome, usa ela)
     let categoriaId = compra.categoriaId
     if (compra.novaCategoria) {
@@ -200,8 +201,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
         categoriaId = nova.id
       }
     }
-
-    // 2. À vista = 1 gasto; parcelado = 1 gasto por mês
+    // 2. À vista = 1 gasto; parcelado = 1 gasto por mês.
     // Parcelado que começa depois ("1ª parcela em abril"): empurra a data pro mês escolhido
     const data = vezes > 1 && compra.aPartirDe ? somarMeses(compra.data, mesesEntre(mesDe(compra.data), compra.aPartirDe)) : compra.data
     const base = { descricao: compra.descricao, valor: compra.valor, categoriaId, data, fixo: compra.fixo, venceDia: compra.venceDia }
@@ -209,21 +209,51 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
       vezes > 1
         ? dividirEmParcelas({ ...base, total: base.valor }, vezes, crypto.randomUUID())
         : [{ ...base, grupo: null, parcela: null, parcelas: null }]
-
-    // 3. Antes de salvar: esse gasto vai fazer o dinheiro do mês acabar?
-    const antes = resumoDoMes(carteira.entradas, carteira.gastos, carteira.fechamentos, mesDe(compra.data))
-    const acabou = antes.comecou && antes.saldo >= 0 && antes.saldo - novos[0].valor < 0
-
-    // 4. Salva e põe na memória
-    const criados = await dados.anotar(carteira.id, novos) // se der erro, o Gastos mostra
+    // 3. Salva e põe na memória
+    const criados = await dados.anotar(carteira.id, novos)
     const ids = new Set(criados.map(g => g.id))
     setCarteira(c => (c ? { ...c, gastos: [...c.gastos.filter(g => !ids.has(g.id)), ...criados] } : c))
+    return { criados, categoriaId }
+  }
+
+  // Devolve o id da categoria usada (pra tela deixar ela escolhida no próximo gasto)
+  async function anotar(compra: Compra, vezes: number): Promise<string> {
+    if (!carteira) return compra.categoriaId
+    // Antes de salvar: esse gasto vai fazer o dinheiro do mês acabar?
+    const antes = resumoDoMes(carteira.entradas, carteira.gastos, carteira.fechamentos, mesDe(compra.data))
+    const primeiraParcela = vezes > 1 ? Math.floor((compra.valor * 100) / vezes) / 100 : compra.valor
+    const acabou = antes.comecou && antes.saldo >= 0 && antes.saldo - primeiraParcela < 0
+
+    const { criados, categoriaId } = await criarGastos(compra, vezes) // se der erro, o Gastos mostra
 
     tocar(acabou ? 'alerta' : 'anotar')
     if (acabou) mostrarAviso('Esse gasto passou do dinheiro que entrou 🚨')
     else if (compra.fixo) mostrarAviso(`${compra.descricao} vai entrar sozinho todo mês 🔁`)
-    else if (vezes > 1) mostrarAviso(`${vezes} parcelas anotadas, até ${nomeDoMes(mesDe(novos[vezes - 1].data)).toLowerCase()}`)
+    else if (vezes > 1) mostrarAviso(`${vezes} parcelas anotadas, até ${nomeDoMes(mesDe(criados[criados.length - 1].data)).toLowerCase()}`)
     return categoriaId
+  }
+
+  // Trocar o TIPO de um gasto já lançado (uma vez ↔ parcelado ↔ todo mês):
+  // cria do jeito novo e apaga o antigo. Tem "Desfazer".
+  async function converterGasto(g: GastoNoMes, campos: Campos) {
+    if (!carteira || !campos.conversao) return
+    const { tipo, vezes, aPartirDe } = campos.conversao
+    const removidos = g.grupo ? carteira.gastos.filter(x => x.grupo === g.grupo) : [carteira.gastos.find(x => x.id === g.id) ?? g]
+    const { criados } = await criarGastos(
+      {
+        descricao: campos.descricao, valor: campos.valor, categoriaId: campos.categoriaId ?? g.categoriaId, data: campos.data,
+        fixo: tipo === 'fixo', venceDia: campos.venceDia ?? null, aPartirDe: tipo === 'parcelado' ? aPartirDe : undefined,
+      },
+      tipo === 'parcelado' ? vezes : 1,
+    )
+    await dados.apagarGastos(removidos.map(r => r.id))
+    await recarregar()
+    tocar('anotar')
+    const texto = tipo === 'fixo' ? 'agora é de todo mês 🔁' : tipo === 'parcelado' ? `agora é ${vezes}x` : 'agora é uma vez só'
+    mostrarAviso(`${campos.descricao} ${texto}`, async () => {
+      await dados.apagarGastos(criados.map(c => c.id))
+      await recolocarGastos(removidos)
+    })
   }
 
   // Apagar um gasto. todos = true: todas as parcelas / o fixo de TODOS os meses.
@@ -350,6 +380,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
   // ---------- EDITAR ----------
   async function editarGasto(g: GastoNoMes, campos: Campos, alcance: Alcance) {
     if (!carteira) return
+    if (campos.conversao) return converterGasto(g, campos) // mudou o tipo: outro caminho
     const mudanca: MudancaGasto = { descricao: campos.descricao, valor: campos.valor, categoriaId: campos.categoriaId, venceDia: campos.venceDia }
     if (g.fixo && alcance === 'este' && mesDe(g.data) < mes) {
       // Fixo "daqui pra frente" (o aluguel aumentou): o antigo para neste mês e nasce um novo com as mudanças.
@@ -400,6 +431,18 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     }
   }
 
+  async function vencimentoDaCategoria(id: string, venceDia: number | null, mesSeguinte: boolean) {
+    if (!carteira) return
+    tocar('anotar')
+    setCarteira({ ...carteira, categorias: carteira.categorias.map(c => (c.id === id ? { ...c, venceDia, mesSeguinte: venceDia ? mesSeguinte : false } : c)) })
+    try {
+      await dados.vencimentoDaCategoria(id, venceDia, mesSeguinte)
+    } catch (falha) {
+      mostrarAviso((falha as Error).message)
+      recarregar()
+    }
+  }
+
   async function renomearCategoria(id: string, nome: string) {
     if (!carteira) return
     setCarteira({ ...carteira, categorias: carteira.categorias.map(c => (c.id === id ? { ...c, nome } : c)) })
@@ -411,19 +454,19 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     }
   }
 
-  // "Lançamos tudo no mês errado": move os lançamentos que começaram neste mês
-  async function moverMes(meses: number, comEntradas: boolean) {
-    if (!carteira) return
-    const { gastoIds, entradaIds } = lancamentosDoMes(carteira, mes)
+  // "Lançamos no mês errado": move os lançamentos escolhidos
+  async function moverMes(meses: number, itens: ItemMover[]) {
+    if (!carteira || itens.length === 0) return
+    const gastoIds = itens.flatMap(i => i.gastoIds)
+    const entradaIds = itens.flatMap(i => i.entradaIds)
     try {
-      await dados.moverMeses(gastoIds, comEntradas ? entradaIds : [], meses)
+      await dados.moverMeses(gastoIds, entradaIds, meses)
       await recarregar()
       const destino = mudarMes(mes, meses)
       setMes(destino)
       tocar('trocar-tela')
-      const entradasMovidas = comEntradas ? entradaIds : []
-      mostrarAviso(`Movido pra ${nomeDoMes(destino).split(' ')[0].toLowerCase()} 📦`, async () => {
-        await dados.moverMeses(gastoIds, entradasMovidas, -meses)
+      mostrarAviso(`${itens.length} ${itens.length === 1 ? 'lançamento movido' : 'lançamentos movidos'} pra ${nomeDoMes(destino).split(' ')[0].toLowerCase()} 📦`, async () => {
+        await dados.moverMeses(gastoIds, entradaIds, -meses)
         setMes(mudarMes(destino, -meses))
       })
     } catch (falha) {
@@ -511,7 +554,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
   return (
     <div className="min-h-screen pb-28">
       <header className="cabecalho mb-5">
-        <div className="max-w-md mx-auto px-4 pt-5 pb-4">
+        <div className="max-w-md mx-auto px-4 pb-4 pt-[calc(1.25rem+env(safe-area-inset-top))]">
           {/* Linha de cima: carteira + nome do app e quem usa */}
           <div className="flex items-center gap-3">
             <img src="/icone.svg" alt="" className="w-11 h-11 drop-shadow" />
@@ -549,7 +592,8 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
             guardado={totalGuardado(carteira.fechamentos)}
             irPara={irPara}
             mes={mes}
-            onMarcarPago={(g, pago) => marcarPago([g], pago)}
+            contas={contasDoMes(carteira.gastos, carteira.categorias, mes)}
+            onMarcarPago={(conta, pago) => marcarPago(conta.gastos, pago, conta.mesPagamento)}
           />
         )}
         {tela === 'entradas' && (
@@ -573,16 +617,13 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
             onAnotar={anotar}
             onApagar={apagar}
             onEditar={gasto => setEditando({ gasto })}
-            onMarcarPago={(g, pago) => marcarPago([g], pago)}
-            mover={(() => {
-              const l = lancamentosDoMes(carteira, mes)
-              return { compras: l.compras, entradas: l.entradaIds.length }
-            })()}
+            onMarcarPago={(g, pago, mesPagamento) => marcarPago([g], pago, mesPagamento)}
+            itensMover={lancamentosDoMes(carteira, mes)}
             onMover={moverMes}
           />
         )}
         {tela === 'categorias' && (
-          <Categorias gastosDoMes={gastosDoMes} categorias={carteira.categorias} onApagar={apagarCategoria} onRenomear={renomearCategoria} />
+          <Categorias gastosDoMes={gastosDoMes} categorias={carteira.categorias} onApagar={apagarCategoria} onRenomear={renomearCategoria} onVencimento={vencimentoDaCategoria} />
         )}
         {tela === 'conta' && (
           <Conta
@@ -631,8 +672,8 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
           onDecidir={guardado => fecharMes(mesPassado, guardado)}
           onConferir={conferirMesPassado}
           onDepois={() => setFechamentoAdiado(true)}
-          contasAbertas={contasEmAberto(carteira.gastos, mesPassado)}
-          onPagarTodas={() => marcarPago(contasEmAberto(carteira.gastos, mesPassado), true, mesPassado)}
+          contasAbertas={contasEmAberto(carteira.gastos, carteira.categorias, mesPassado)}
+          onPagarTodas={() => marcarPago(contasEmAberto(carteira.gastos, carteira.categorias, mesPassado).flatMap(c => c.gastos), true, mesPassado)}
         />
       )}
 
@@ -644,6 +685,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
           categorias={carteira.categorias}
           comVencimento
           mostrarData={!editando.gasto.fixo}
+          tipo={tipoDoGasto(editando.gasto, carteira.gastos)}
           alcance={
             editando.gasto.grupo
               ? { pergunta: 'Mudar em quais parcelas?', este: `Só nesta (${editando.gasto.parcela}/${editando.gasto.parcelas})`, todos: `Em todas as ${editando.gasto.parcelas} (menos a data)` }
@@ -721,4 +763,15 @@ async function trazerGastosAntigos(carteira: TipoCarteira) {
 function saudacao() {
   const hora = new Date().getHours()
   return hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite'
+}
+
+// Como um gasto foi lançado, pro editor saber o tipo atual (e poder trocar)
+function tipoDoGasto(g: GastoNoMes, todos: Gasto[]): TipoAtual {
+  if (g.grupo) {
+    const parcelas = todos.filter(x => x.grupo === g.grupo)
+    const primeira = parcelas.find(p => p.parcela === 1) ?? g
+    const total = Math.round(parcelas.reduce((soma, p) => soma + p.valor, 0) * 100) / 100
+    return { tipo: 'parcelado', vezes: g.parcelas ?? parcelas.length, aPartirDe: mesDe(primeira.data), total, dataBase: primeira.data }
+  }
+  return { tipo: g.fixo ? 'fixo' : 'uma-vez', vezes: 12, aPartirDe: mesDe(g.dataNoMes), total: g.valor, dataBase: g.dataNoMes }
 }

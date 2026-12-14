@@ -44,6 +44,7 @@ export type Servico = {
   marcarPago(id: string, pagoEm: string[]): Promise<void> // pagoEm = lista nova de meses com ✓
   editarEntrada(id: string, mudanca: MudancaEntrada): Promise<void>
   renomearCategoria(id: string, nome: string): Promise<void>
+  vencimentoDaCategoria(id: string, venceDia: number | null, mesSeguinte: boolean): Promise<void>
   moverMeses(gastoIds: string[], entradaIds: string[], meses: number): Promise<void> // 1 = pra frente, -1 = pra trás
   mudarLimite(categoriaId: string, limite: number): Promise<void>
   criarCategoria(carteiraId: string, c: { nome: string; limite: number; cor: string }): Promise<Categoria>
@@ -97,7 +98,7 @@ type LinhaGasto = {
   criado_por: string | null; grupo: string | null; parcela: number | null; parcelas: number | null
   fixo: boolean; para_em: string | null; vence_dia: number | null; pago_em: string[] | null
 }
-type LinhaCategoria = { id: string; nome: string; limite: number | string; cor: string; fixa: boolean }
+type LinhaCategoria = { id: string; nome: string; limite: number | string; cor: string; fixa: boolean; vence_dia?: number | null; mes_seguinte?: boolean }
 type LinhaEntrada = {
   id: string; descricao: string; valor: number | string; data: string; fixa: boolean; para_em: string | null; criado_por: string | null
 }
@@ -120,6 +121,7 @@ function gastoProBanco(m: MudancaGasto) {
 }
 const categoriaDoBanco = (r: LinhaCategoria): Categoria => ({
   id: r.id, nome: r.nome, limite: Number(r.limite), cor: r.cor, fixa: r.fixa,
+  venceDia: r.vence_dia ?? null, mesSeguinte: r.mes_seguinte ?? false,
 })
 const entradaDoBanco = (r: LinhaEntrada): Entrada => ({
   id: r.id, descricao: r.descricao, valor: Number(r.valor), data: r.data, fixa: r.fixa, paraEm: r.para_em, criadoPor: r.criado_por,
@@ -277,6 +279,10 @@ function criarSupabase(url: string, chave: string): Servico {
       const { error } = await sb.from('categorias').update({ nome }).eq('id', id)
       if (error) traduzir(error)
     },
+    async vencimentoDaCategoria(id, venceDia, mesSeguinte) {
+      const { error } = await sb.from('categorias').update({ vence_dia: venceDia, mes_seguinte: venceDia ? mesSeguinte : false }).eq('id', id)
+      if (error) traduzir(error)
+    },
     async moverMeses(gastoIds, entradaIds, meses) {
       // Função do banco (4-contas-e-mover.sql): move tudo de uma vez só
       const { error } = await sb.rpc('mover_meses', { p_gastos: gastoIds, p_entradas: entradaIds, p_meses: meses })
@@ -422,13 +428,14 @@ function criarDemo(): Servico {
       banco.carteiras[eu.id] ??= {
         id: crypto.randomUUID(),
         membros: [{ usuarioId: eu.id, nome: nome || eu.nome }],
-        categorias: CATEGORIAS_PADRAO.map(c => ({ ...c, id: crypto.randomUUID() })),
+        categorias: CATEGORIAS_PADRAO.map(c => ({ ...c, id: crypto.randomUUID(), venceDia: null, mesSeguinte: false })),
         gastos: [],
         entradas: [],
         fechamentos: [],
       }
       banco.carteiras[eu.id].entradas ??= [] // carteira de demonstração criada antes das entradas
       banco.carteiras[eu.id].fechamentos ??= []
+      banco.carteiras[eu.id].categorias.forEach(k => { k.venceDia ??= null; k.mesSeguinte ??= false })
       banco.carteiras[eu.id].gastos.forEach(g => { g.pagoEm ??= []; g.venceDia ??= null; g.fixo ??= false; g.paraEm ??= null })
       salvar()
       return structuredClone(banco.carteiras[eu.id])
@@ -465,6 +472,11 @@ function criarDemo(): Servico {
       for (const c of Object.values(banco.carteiras)) c.categorias.forEach(k => { if (k.id === id) k.nome = nome })
       salvar()
     },
+    async vencimentoDaCategoria(id, venceDia, mesSeguinte) {
+      for (const c of Object.values(banco.carteiras))
+        c.categorias.forEach(k => { if (k.id === id) Object.assign(k, { venceDia, mesSeguinte: venceDia ? mesSeguinte : false }) })
+      salvar()
+    },
     async moverMeses(gastoIds, entradaIds, meses) {
       const mover = <T extends { data: string; paraEm: string | null }>(x: T) => {
         x.data = somarMeses(x.data, meses)
@@ -482,7 +494,7 @@ function criarDemo(): Servico {
     },
     async criarCategoria(carteiraId, nova) {
       const c = carteiraPorId(carteiraId)
-      const categoria = { ...nova, id: crypto.randomUUID(), fixa: false }
+      const categoria = { ...nova, id: crypto.randomUUID(), fixa: false, venceDia: null, mesSeguinte: false }
       c.categorias.splice(c.categorias.length - 1, 0, categoria) // antes de "Outros"
       salvar()
       return categoria

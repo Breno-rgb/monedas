@@ -30,7 +30,7 @@ const PASSOS: Passo[] = [
   {
     tela: 'categorias',
     titulo: 'Pra onde foi o dinheiro',
-    texto: 'A pizza mostra quanto foi pra cada categoria no mês: Mercado, Moto, Lazer… Assim fica fácil ver onde dá pra economizar.',
+    texto: 'A pizza mostra quanto foi pra cada categoria. Cartão de crédito? Dê um vencimento pra categoria e marque "fatura do mês seguinte": as compras viram uma fatura só, com ✓.',
   },
   {
     tela: 'conta',

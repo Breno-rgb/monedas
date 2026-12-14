@@ -6,6 +6,10 @@ export type Categoria = {
   limite: number
   cor: string
   fixa: boolean // true = "Outros", que não pode ser apagada
+  // Vencimento da categoria (opcional): todo gasto dela vira conta a pagar nesse dia.
+  // mesSeguinte = cartão de crédito: a compra de dezembro vence na fatura de janeiro.
+  venceDia: number | null
+  mesSeguinte: boolean
 }
 
 export type Gasto = {
@@ -22,7 +26,8 @@ export type Gasto = {
   // Só nos fixos (aluguel...): repete todo mês, do mês da data até "paraEm"
   fixo: boolean
   paraEm: string | null // 1º mês ("AAAA-MM") em que ele NÃO entra mais
-  // Contas a pagar: dia em que vence (null = gasto comum, já pago) e os meses que ganharam ✓
+  // Contas a pagar: dia em que vence e os meses que ganharam ✓.
+  // null = segue a categoria (se ela tiver vencimento) · 0 = sem vencimento (já pago) · 1 a 31 = só dele
   venceDia: number | null
   pagoEm: string[]
 }
