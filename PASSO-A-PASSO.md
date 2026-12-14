@@ -14,7 +14,7 @@ Sem configurar nada, o app já roda em **modo demonstração**: a conta e os gas
    - Nome: `monedas`, região: **South America (São Paulo)**.
    - Guarde a senha do banco num lugar seu.
 2. Menu da esquerda: **SQL Editor** → **New query**. Cole o arquivo `supabase/schema.sql` inteiro e clique em **Run**. Tem que aparecer "Success".
-   Depois, numa query nova, faça o mesmo com `supabase/2-entradas-e-fechamento.sql` (entradas e fechamento do mês).
+   Depois, numa query nova de cada vez e nessa ordem, faça o mesmo com `supabase/2-entradas-e-fechamento.sql` e `supabase/3-gastos-fixos.sql`.
 3. **Project Settings → API Keys**. Copie:
    - a **Project URL** (`https://xxxx.supabase.co`);
    - a **Publishable key** (`sb_publishable_...`).

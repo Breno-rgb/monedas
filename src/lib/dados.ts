@@ -38,6 +38,7 @@ export type Servico = {
 
   anotar(carteiraId: string, novos: NovoGasto[]): Promise<Gasto[]>
   apagarGastos(ids: string[]): Promise<void>
+  pararGasto(id: string, aPartirDe: string): Promise<void> // fixo: para de entrar a partir desse mês
   mudarLimite(categoriaId: string, limite: number): Promise<void>
   criarCategoria(carteiraId: string, c: { nome: string; limite: number; cor: string }): Promise<Categoria>
   apagarCategoria(id: string, moverGastosPara: string): Promise<void>
@@ -88,6 +89,7 @@ const nomeDoEmail = (email: string) => email.split('@')[0]
 type LinhaGasto = {
   id: string; descricao: string; valor: number | string; categoria_id: string; data: string
   criado_por: string | null; grupo: string | null; parcela: number | null; parcelas: number | null
+  fixo: boolean; para_em: string | null
 }
 type LinhaCategoria = { id: string; nome: string; limite: number | string; cor: string; fixa: boolean }
 type LinhaEntrada = {
@@ -97,6 +99,7 @@ type LinhaEntrada = {
 const gastoDoBanco = (r: LinhaGasto): Gasto => ({
   id: r.id, descricao: r.descricao, valor: Number(r.valor), categoriaId: r.categoria_id, data: r.data,
   criadoPor: r.criado_por, grupo: r.grupo, parcela: r.parcela, parcelas: r.parcelas,
+  fixo: r.fixo ?? false, paraEm: r.para_em ?? null,
 })
 const categoriaDoBanco = (r: LinhaCategoria): Categoria => ({
   id: r.id, nome: r.nome, limite: Number(r.limite), cor: r.cor, fixa: r.fixa,
@@ -226,7 +229,7 @@ function criarSupabase(url: string, chave: string): Servico {
       const eu = await idAtual()
       const linhas = novos.map(g => ({
         carteira_id: carteiraId, categoria_id: g.categoriaId, descricao: g.descricao, valor: g.valor,
-        data: g.data, criado_por: eu, grupo: g.grupo, parcela: g.parcela, parcelas: g.parcelas,
+        data: g.data, criado_por: eu, grupo: g.grupo, parcela: g.parcela, parcelas: g.parcelas, fixo: g.fixo,
       }))
       const { data, error } = await sb.from('gastos').insert(linhas).select()
       if (error) traduzir(error)
@@ -234,6 +237,10 @@ function criarSupabase(url: string, chave: string): Servico {
     },
     async apagarGastos(ids) {
       const { error } = await sb.from('gastos').delete().in('id', ids)
+      if (error) traduzir(error)
+    },
+    async pararGasto(id, aPartirDe) {
+      const { error } = await sb.from('gastos').update({ para_em: aPartirDe }).eq('id', id)
       if (error) traduzir(error)
     },
     async mudarLimite(categoriaId, limite) {
@@ -390,12 +397,16 @@ function criarDemo(): Servico {
 
     async anotar(carteiraId, novos) {
       const c = carteiraPorId(carteiraId)
-      const criados = novos.map(g => ({ ...g, id: crypto.randomUUID(), criadoPor: banco.sessao }))
+      const criados = novos.map(g => ({ ...g, id: crypto.randomUUID(), criadoPor: banco.sessao, paraEm: null }))
       c.gastos.push(...criados); salvar()
       return criados
     },
     async apagarGastos(ids) {
       for (const c of Object.values(banco.carteiras)) c.gastos = c.gastos.filter(g => !ids.includes(g.id))
+      salvar()
+    },
+    async pararGasto(id, aPartirDe) {
+      for (const c of Object.values(banco.carteiras)) c.gastos.forEach(g => { if (g.id === id) g.paraEm = aPartirDe })
       salvar()
     },
     async mudarLimite(categoriaId, limite) {

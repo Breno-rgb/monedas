@@ -24,5 +24,6 @@ export function dividirEmParcelas(compra: Compra, vezes: number, grupo: string):
     grupo,
     parcela: i + 1,
     parcelas: vezes,
+    fixo: false,
   }))
 }

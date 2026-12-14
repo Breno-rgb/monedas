@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Carteira as TipoCarteira, Categoria, Gasto, NovaEntrada, NovoGasto, Tela, Usuario } from './lib/tipos'
+import type { Carteira as TipoCarteira, Categoria, NovaEntrada, NovoGasto, Tela, Usuario } from './lib/tipos'
 import { dados, type Mudanca } from './lib/dados'
 import { categoriaOutros, proximaCor } from './lib/categorias'
 import { hoje, mesDe, mudarMes, nomeDoMes } from './lib/datas'
 import { dividirEmParcelas } from './lib/parcelas'
-import { entradasDoMes, resumoDoMes, totalGuardado, type EntradaNoMes } from './lib/saldo'
+import { entradasDoMes, gastosDoMes as doMes, resumoDoMes, totalGuardado, type EntradaNoMes, type GastoNoMes } from './lib/saldo'
 import { reais } from './lib/dinheiro'
 import { tocar } from './lib/sons'
 import {
@@ -174,7 +174,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     }
 
     // 2. À vista = 1 gasto; parcelado = 1 gasto por mês
-    const base = { descricao: compra.descricao, valor: compra.valor, categoriaId, data: compra.data }
+    const base = { descricao: compra.descricao, valor: compra.valor, categoriaId, data: compra.data, fixo: compra.fixo }
     const novos: NovoGasto[] =
       vezes > 1
         ? dividirEmParcelas({ ...base, total: base.valor }, vezes, crypto.randomUUID())
@@ -191,14 +191,27 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
 
     tocar(acabou ? 'alerta' : 'anotar')
     if (acabou) mostrarAviso('Esse gasto passou do dinheiro que entrou 🚨')
+    else if (compra.fixo) mostrarAviso(`${compra.descricao} vai entrar sozinho todo mês 🔁`)
     else if (vezes > 1) mostrarAviso(`${vezes} parcelas anotadas, até ${nomeDoMes(mesDe(novos[vezes - 1].data)).toLowerCase()}`)
     return categoriaId
   }
 
-  async function apagar(gasto: Gasto, todasAsParcelas: boolean) {
+  // todos = true: todas as parcelas / o fixo de todos os meses. false: só esta parcela / fixo para a partir deste mês
+  async function apagar(gasto: GastoNoMes, todos: boolean) {
     if (!carteira) return
-    const ids = todasAsParcelas ? carteira.gastos.filter(g => g.grupo === gasto.grupo).map(g => g.id) : [gasto.id]
     tocar('apagar')
+    // Fixo que começou ANTES deste mês e a pessoa quer só parar: marca o mês em que para
+    if (gasto.fixo && !todos && mesDe(gasto.data) < mes) {
+      setCarteira({ ...carteira, gastos: carteira.gastos.map(g => (g.id === gasto.id ? { ...g, paraEm: mes } : g)) })
+      try {
+        await dados.pararGasto(gasto.id, mes)
+      } catch (falha) {
+        mostrarAviso((falha as Error).message)
+        recarregar()
+      }
+      return
+    }
+    const ids = todos && gasto.grupo ? carteira.gastos.filter(g => g.grupo === gasto.grupo).map(g => g.id) : [gasto.id]
     setCarteira({ ...carteira, gastos: carteira.gastos.filter(g => !ids.includes(g.id)) })
     try {
       await dados.apagarGastos(ids)
@@ -322,7 +335,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     )
   }
 
-  const gastosDoMes = carteira.gastos.filter(g => mesDe(g.data) === mes)
+  const gastosDoMes = doMes(carteira.gastos, mes) // inclui os fixos (aluguel...) que caem neste mês
   const ehMesAtual = mes === mesDe(hoje())
   const resumo = resumoDoMes(carteira.entradas, carteira.gastos, carteira.fechamentos, mes)
 
@@ -375,6 +388,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
         {tela === 'gastos' && (
           <Gastos
             gastosDoMes={gastosDoMes}
+            mes={mes}
             categorias={carteira.categorias}
             membros={carteira.membros}
             meuId={usuario.id}
@@ -469,6 +483,7 @@ async function trazerGastosAntigos(carteira: TipoCarteira) {
       grupo: null,
       parcela: null,
       parcelas: null,
+      fixo: false,
     })),
   )
   esquecerDadosAntigos()

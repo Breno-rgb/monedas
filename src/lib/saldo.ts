@@ -8,22 +8,26 @@ import { mesDe, mudarMes, somarMeses } from './datas'
 // A conta começa no mês da PRIMEIRA entrada (gastos de antes disso não contam,
 // senão quem só anotava gastos começaria no negativo).
 
-// Uma entrada no mês que está sendo visto (a fixa ganha a data "desse" mês)
+// Entradas e gastos podem "repetir todo mês" (salário, aluguel). Aqui a gente descobre
+// o que cai num mês e em que dia (o fixo ganha a mesma data, só que "desse" mês).
 export type EntradaNoMes = Entrada & { dataNoMes: string }
+export type GastoNoMes = Gasto & { dataNoMes: string }
 
-// Quais entradas valem num mês. A fixa vale do mês dela em diante, até "paraEm".
-export function entradasDoMes(entradas: Entrada[], mes: string): EntradaNoMes[] {
-  const lista: EntradaNoMes[] = []
-  for (const e of entradas) {
-    const inicio = mesDe(e.data)
-    if (!e.fixa) {
-      if (inicio === mes) lista.push({ ...e, dataNoMes: e.data })
-    } else if (inicio <= mes && (!e.paraEm || mes < e.paraEm)) {
-      const quantosMeses = mesesEntre(inicio, mes)
-      lista.push({ ...e, dataNoMes: somarMeses(e.data, quantosMeses) })
+export const entradasDoMes = (entradas: Entrada[], mes: string): EntradaNoMes[] => doMes(entradas, e => e.fixa, mes)
+export const gastosDoMes = (gastos: Gasto[], mes: string): GastoNoMes[] => doMes(gastos, g => g.fixo, mes)
+
+// Serve pros dois: o que é fixo vale do mês dele em diante, até "paraEm"; o resto só no próprio mês
+function doMes<T extends { data: string; paraEm: string | null }>(lista: T[], repete: (x: T) => boolean, mes: string) {
+  const doMes: (T & { dataNoMes: string })[] = []
+  for (const item of lista) {
+    const inicio = mesDe(item.data)
+    if (!repete(item)) {
+      if (inicio === mes) doMes.push({ ...item, dataNoMes: item.data })
+    } else if (inicio <= mes && (!item.paraEm || mes < item.paraEm)) {
+      doMes.push({ ...item, dataNoMes: somarMeses(item.data, mesesEntre(inicio, mes)) })
     }
   }
-  return lista
+  return doMes
 }
 
 function mesesEntre(de: string, ate: string) {
@@ -43,14 +47,14 @@ export type Resumo = {
 }
 
 export function resumoDoMes(entradas: Entrada[], gastos: Gasto[], fechamentos: Fechamento[], mes: string): Resumo {
-  const gastou = somar(gastos.filter(g => mesDe(g.data) === mes))
+  const gastou = somar(gastosDoMes(gastos, mes))
   const primeiro = entradas.length ? entradas.map(e => mesDe(e.data)).sort()[0] : null
   if (!primeiro || mes < primeiro) return { comecou: false, sobraAnterior: 0, entrou: 0, gastou, saldo: -gastou }
 
   // Anda mês a mês, da primeira entrada até o mês passado, acumulando a sobra
   let sobra = 0
   for (let m = primeiro; m < mes; m = mudarMes(m, 1)) {
-    sobra += somar(entradasDoMes(entradas, m)) - somar(gastos.filter(g => mesDe(g.data) === m))
+    sobra += somar(entradasDoMes(entradas, m)) - somar(gastosDoMes(gastos, m))
     sobra -= fechamentos.find(f => f.mes === m)?.guardado ?? 0 // o que foi guardado sai da conta
   }
   const entrou = somar(entradasDoMes(entradas, mes))

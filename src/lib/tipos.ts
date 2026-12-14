@@ -19,10 +19,13 @@ export type Gasto = {
   grupo: string | null
   parcela: number | null
   parcelas: number | null
+  // Só nos fixos (aluguel...): repete todo mês, do mês da data até "paraEm"
+  fixo: boolean
+  paraEm: string | null // 1º mês ("AAAA-MM") em que ele NÃO entra mais
 }
 
 // Gasto que ainda vai pro banco (o banco é quem cria o id)
-export type NovoGasto = Omit<Gasto, 'id' | 'criadoPor'>
+export type NovoGasto = Omit<Gasto, 'id' | 'criadoPor' | 'paraEm'>
 
 // Dinheiro que entrou (salário, freela, Pix...)
 export type Entrada = {

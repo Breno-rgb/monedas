@@ -1,41 +1,47 @@
 import { useState } from 'react'
-import type { Categoria, Gasto, Membro } from '../lib/tipos'
+import type { Categoria, Membro } from '../lib/tipos'
+import type { GastoNoMes } from '../lib/saldo'
 import { paraNumero, reais } from '../lib/dinheiro'
-import { dataCurta, hoje } from '../lib/datas'
+import { dataCurta, hoje, mesDe } from '../lib/datas'
 
-// Tela de gastos: formulário pra anotar (à vista ou parcelado) e a lista do mês.
+// Tela de gastos: formulário pra anotar (uma vez, parcelado ou todo mês) e a lista do mês.
 
 // novaCategoria: quando a pessoa cria a categoria ali na hora (aí o categoriaId vem vazio)
-export type Compra = { descricao: string; valor: number; categoriaId: string; data: string; novaCategoria?: string }
+// fixo: repete todo mês (aluguel, internet...)
+export type Compra = { descricao: string; valor: number; categoriaId: string; data: string; fixo: boolean; novaCategoria?: string }
 
 type Props = {
-  gastosDoMes: Gasto[]
+  gastosDoMes: GastoNoMes[]
+  mes: string // mês que está sendo visto
   categorias: Categoria[]
   membros: Membro[]
   meuId: string
   onAnotar: (compra: Compra, vezes: number) => Promise<string> // vezes = 1 é à vista. Devolve o id da categoria usada
-  onApagar: (gasto: Gasto, todasAsParcelas: boolean) => void
+  onApagar: (gasto: GastoNoMes, todos: boolean) => void // todos = todas as parcelas / todos os meses
 }
 
 const OPCOES_DE_VEZES = Array.from({ length: 23 }, (_, i) => i + 2) // 2x até 24x
 
-export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnotar, onApagar }: Props) {
+type Tipo = 'uma-vez' | 'parcelado' | 'fixo'
+
+export default function Gastos({ gastosDoMes, mes, categorias, membros, meuId, onAnotar, onApagar }: Props) {
   // MEMÓRIA desta tela: o que está sendo digitado
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
   const [categoriaId, setCategoriaId] = useState(categorias[0]?.id ?? '')
   const [data, setData] = useState(hoje())
   const [nomeNova, setNomeNova] = useState('') // nome da categoria nova, se escolheu "+ Nova"
-  const [parcelado, setParcelado] = useState(false)
+  const [tipo, setTipo] = useState<Tipo>('uma-vez')
   const [vezes, setVezes] = useState(12)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
-  const [perguntandoId, setPerguntandoId] = useState<string | null>(null) // parcela que pediu pra apagar
+  const [perguntandoId, setPerguntandoId] = useState<string | null>(null) // parcelado/fixo que pediu pra apagar
+  const parcelado = tipo === 'parcelado'
 
   // CONTAS
   const numero = paraNumero(valor)
   const valorValido = !isNaN(numero) && numero > 0
-  const ordenados = [...gastosDoMes].sort((a, b) => b.data.localeCompare(a.data))
+  const ordenados = [...gastosDoMes].sort((a, b) => b.dataNoMes.localeCompare(a.dataNoMes))
   const porId = new Map(categorias.map(c => [c.id, c]))
   const NOVA = 'nova' // valor da opção "+ Nova categoria" no select
   const escolhida = categoriaId === NOVA || porId.has(categoriaId) ? categoriaId : (categorias[0]?.id ?? '') // se a categoria sumiu, usa a 1ª
@@ -52,14 +58,14 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
     try {
       const compra: Compra =
         escolhida === NOVA
-          ? { descricao: descricao.trim(), valor: numero, categoriaId: '', data, novaCategoria: nomeNova.trim() }
-          : { descricao: descricao.trim(), valor: numero, categoriaId: escolhida, data }
+          ? { descricao: descricao.trim(), valor: numero, categoriaId: '', data, fixo: tipo === 'fixo', novaCategoria: nomeNova.trim() }
+          : { descricao: descricao.trim(), valor: numero, categoriaId: escolhida, data, fixo: tipo === 'fixo' }
       const usada = await onAnotar(compra, parcelado ? vezes : 1)
       setCategoriaId(usada) // a categoria nova já fica escolhida pro próximo gasto
       setNomeNova('')
       setDescricao('')
       setValor('')
-      setParcelado(false)
+      setTipo('uma-vez')
     } catch (falha) {
       setErro((falha as Error).message)
     } finally {
@@ -67,9 +73,10 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
     }
   }
 
-  function clicouApagar(gasto: Gasto) {
-    if (gasto.grupo) setPerguntandoId(gasto.id) // parcelado: pergunta "só esta ou todas?"
-    else onApagar(gasto, false)
+  function clicouApagar(gasto: GastoNoMes) {
+    // Parcelado, ou fixo que começou antes deste mês: pergunta o que fazer
+    if (gasto.grupo || (gasto.fixo && mesDe(gasto.data) < mes)) setPerguntandoId(gasto.id)
+    else onApagar(gasto, true)
   }
 
   const campo = 'bg-couro-claro rounded-xl px-4 py-3 placeholder:text-creme/50 w-full'
@@ -107,12 +114,31 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
           <input value={nomeNova} onChange={e => setNomeNova(e.target.value)} placeholder="Nome da categoria (ex: Pet, Moto)" maxLength={40} autoFocus className={campo} />
         )}
 
-        {/* Parcelado */}
+        {/* Como foi pago: uma vez, parcelado ou todo mês */}
+        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Como foi pago">
+          {(
+            [
+              ['uma-vez', 'Uma vez'],
+              ['parcelado', 'Parcelado'],
+              ['fixo', 'Todo mês 🔁'],
+            ] as const
+          ).map(([valorTipo, nome]) => (
+            <button
+              key={valorTipo}
+              type="button"
+              role="radio"
+              aria-checked={tipo === valorTipo}
+              onClick={() => setTipo(valorTipo)}
+              className={`rounded-xl py-2 text-sm font-bold ${tipo === valorTipo ? 'bg-dourado text-couro-escuro' : 'bg-couro-claro text-creme/80'}`}
+            >
+              {nome}
+            </button>
+          ))}
+        </div>
+        {tipo === 'fixo' && (
+          <p className="text-sm text-dourado-claro -mt-1">Aluguel, internet, academia… entra sozinho todo mês a partir de {dataCurta(data)}.</p>
+        )}
         <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 flex-1 cursor-pointer">
-            <input type="checkbox" checked={parcelado} onChange={e => setParcelado(e.target.checked)} className="w-5 h-5 accent-dourado" />
-            Parcelado
-          </label>
           {parcelado && (
             <select value={vezes} onChange={e => setVezes(Number(e.target.value))} className="bg-couro-claro rounded-xl px-3 py-2" aria-label="Quantas vezes">
               {OPCOES_DE_VEZES.map(n => (
@@ -131,7 +157,7 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
 
         {erro && <p role="alert" className="text-sm text-perigo font-bold">{erro}</p>}
         <button disabled={salvando} className="bg-roxo rounded-xl py-3 font-bold disabled:opacity-60">
-          {salvando ? 'Anotando…' : parcelado ? `Anotar ${vezes} parcelas` : 'Adicionar gasto'}
+          {salvando ? 'Anotando…' : parcelado ? `Anotar ${vezes} parcelas` : tipo === 'fixo' ? 'Adicionar gasto fixo' : 'Adicionar gasto'}
         </button>
       </form>
 
@@ -149,9 +175,11 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
                     <p className="truncate">
                       {gasto.descricao}
                       {gasto.parcela && <span className="text-dourado-claro text-sm"> ({gasto.parcela}/{gasto.parcelas})</span>}
+                      {gasto.fixo && <span className="text-sm"> 🔁</span>}
                     </p>
                     <p className="text-xs text-creme/50">
-                      {dataCurta(gasto.data)} · {categoria?.nome ?? 'Outros'}
+                      {dataCurta(gasto.dataNoMes)} · {categoria?.nome ?? 'Outros'}
+                      {gasto.fixo && ' · todo mês'}
                       {casal && ` · por ${nomeDe(gasto.criadoPor)}`}
                     </p>
                   </div>
@@ -161,15 +189,15 @@ export default function Gastos({ gastosDoMes, categorias, membros, meuId, onAnot
                   </button>
                 </div>
 
-                {/* Parcelado: apagar só esta parcela ou a compra inteira? */}
+                {/* Parcelado: só esta parcela ou todas? Fixo: parar daqui pra frente ou apagar de todos os meses? */}
                 {perguntandoId === gasto.id && (
                   <div className="flex flex-wrap gap-2 mt-3 text-sm">
-                    <span className="w-full text-creme/70">Apagar:</span>
+                    <span className="w-full text-creme/70">{gasto.fixo ? 'Esse gasto é de todo mês. O que fazer?' : 'Apagar:'}</span>
                     <button onClick={() => { onApagar(gasto, false); setPerguntandoId(null) }} className="bg-couro-claro rounded-lg px-3 py-2 font-bold">
-                      Só esta parcela
+                      {gasto.fixo ? 'Parar a partir deste mês' : 'Só esta parcela'}
                     </button>
                     <button onClick={() => { onApagar(gasto, true); setPerguntandoId(null) }} className="bg-perigo/80 rounded-lg px-3 py-2 font-bold">
-                      Todas as {gasto.parcelas}
+                      {gasto.fixo ? 'Apagar de todos os meses' : `Todas as ${gasto.parcelas}`}
                     </button>
                     <button onClick={() => setPerguntandoId(null)} className="px-3 py-2 text-creme/60">
                       Cancelar
