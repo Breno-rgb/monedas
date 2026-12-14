@@ -202,10 +202,12 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
         categoriaId = nova.id
       }
     }
+    // 1b. A categoria não tinha dia de vencimento: salva o dia que a pessoa escolheu
+    if (compra.venceCategoria) await salvarVencimento(categoriaId, compra.venceCategoria)
     // 2. À vista = 1 gasto; parcelado = 1 gasto por mês.
     // Parcelado que começa depois ("1ª parcela em abril"): empurra a data pro mês escolhido
     const data = vezes > 1 && compra.aPartirDe ? somarMeses(compra.data, mesesEntre(mesDe(compra.data), compra.aPartirDe)) : compra.data
-    const base = { descricao: compra.descricao, valor: compra.valor, categoriaId, data, fixo: compra.fixo, venceDia: compra.venceDia }
+    const base = { descricao: compra.descricao, valor: compra.valor, categoriaId, data, fixo: compra.fixo, venceDia: null }
     const novos: NovoGasto[] =
       vezes > 1
         ? dividirEmParcelas({ ...base, total: base.valor }, vezes, crypto.randomUUID())
@@ -243,7 +245,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     const { criados } = await criarGastos(
       {
         descricao: campos.descricao, valor: campos.valor, categoriaId: campos.categoriaId ?? g.categoriaId, data: campos.data,
-        fixo: tipo === 'fixo', venceDia: campos.venceDia ?? null, aPartirDe: tipo === 'parcelado' ? aPartirDe : undefined,
+        fixo: tipo === 'fixo', venceCategoria: campos.venceCategoria ?? null, aPartirDe: tipo === 'parcelado' ? aPartirDe : undefined,
       },
       tipo === 'parcelado' ? vezes : 1,
     )
@@ -382,14 +384,15 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
   async function editarGasto(g: GastoNoMes, campos: Campos, alcance: Alcance) {
     if (!carteira) return
     if (campos.conversao) return converterGasto(g, campos) // mudou o tipo: outro caminho
-    const mudanca: MudancaGasto = { descricao: campos.descricao, valor: campos.valor, categoriaId: campos.categoriaId, venceDia: campos.venceDia }
+    if (campos.venceCategoria && campos.categoriaId) await salvarVencimento(campos.categoriaId, campos.venceCategoria)
+    const mudanca: MudancaGasto = { descricao: campos.descricao, valor: campos.valor, categoriaId: campos.categoriaId }
     if (g.fixo && alcance === 'este' && mesDe(g.data) < mes) {
       // Fixo "daqui pra frente" (o aluguel aumentou): o antigo para neste mês e nasce um novo com as mudanças.
       // Assim os meses de antes continuam com o valor antigo.
       await dados.pararGasto(g.id, mes)
       const [novo] = await dados.anotar(carteira.id, [
         { ...mudanca, descricao: campos.descricao, valor: campos.valor, categoriaId: campos.categoriaId ?? g.categoriaId,
-          venceDia: campos.venceDia ?? null, data: g.dataNoMes, fixo: true, grupo: null, parcela: null, parcelas: null },
+          venceDia: null, data: g.dataNoMes, fixo: true, grupo: null, parcela: null, parcelas: null },
       ])
       const pagos = g.pagoEm.filter(m => m >= mes) // os ✓ daqui pra frente vão pro novo
       if (pagos.length) await dados.marcarPago(novo.id, pagos)
@@ -432,12 +435,16 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     }
   }
 
-  async function vencimentoDaCategoria(id: string, venceDia: number | null, mesSeguinte: boolean) {
-    if (!carteira) return
+  // Dia de vencimento da categoria (o único vencimento que existe: não tem mais em cada gasto)
+  async function salvarVencimento(id: string, venceDia: number) {
+    setCarteira(c => (c ? { ...c, categorias: c.categorias.map(k => (k.id === id ? { ...k, venceDia, mesSeguinte: false } : k)) } : c))
+    await dados.vencimentoDaCategoria(id, venceDia, false)
+  }
+
+  async function vencimentoDaCategoria(id: string, venceDia: number) {
     tocar('anotar')
-    setCarteira({ ...carteira, categorias: carteira.categorias.map(c => (c.id === id ? { ...c, venceDia, mesSeguinte: venceDia ? mesSeguinte : false } : c)) })
     try {
-      await dados.vencimentoDaCategoria(id, venceDia, mesSeguinte)
+      await salvarVencimento(id, venceDia)
     } catch (falha) {
       mostrarAviso((falha as Error).message)
       recarregar()
@@ -618,7 +625,6 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
             onAnotar={anotar}
             onApagar={apagar}
             onEditar={gasto => setEditando({ gasto })}
-            onMarcarPago={(g, pago, mesPagamento) => marcarPago([g], pago, mesPagamento)}
             itensMover={lancamentosDoMes(carteira, mes)}
             onMover={moverMes}
           />
@@ -688,7 +694,6 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
           titulo="Editar gasto"
           inicial={{ ...editando.gasto, data: editando.gasto.dataNoMes }}
           categorias={carteira.categorias}
-          comVencimento
           mostrarData={!editando.gasto.fixo}
           tipo={tipoDoGasto(editando.gasto, carteira.gastos)}
           alcance={

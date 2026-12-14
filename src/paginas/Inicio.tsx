@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Categoria, Tela } from '../lib/tipos'
 import type { Conta, GastoNoMes, Resumo } from '../lib/saldo'
 import { reais } from '../lib/dinheiro'
-import { diasRestantesNoMes, hoje, mesDe } from '../lib/datas'
+import { dataCurta, diasRestantesNoMes, hoje, mesDe } from '../lib/datas'
 import BarraLimite from '../componentes/BarraLimite'
 import { Touca } from '../componentes/Natal'
 
@@ -24,6 +24,7 @@ type Props = {
 
 export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtual, guardado, irPara, contas, onMarcarPago, natal }: Props) {
   const [todasAsContas, setTodasAsContas] = useState(false) // lista de contas aberta inteira?
+  const [aberta, setAberta] = useState<string | null>(null) // categoria com o leque aberto (o que tem dentro)
   // CONTAS: tudo calculado a partir do resumo (lib/saldo.ts)
   const { comecou, sobraAnterior, entrou, gastou, saldo } = resumo
   const disponivel = entrou + Math.max(sobraAnterior, 0) // dinheiro que dava pra usar neste mês
@@ -38,7 +39,7 @@ export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtua
 
   // Contas a pagar: já vêm em ordem (em aberto primeiro, pelo dia). Mostra 6 e um "ver todas".
   const contasVisiveis = todasAsContas ? contas : contas.slice(0, 6)
-  const faltaPagar = contas.filter(c => !c.pago).reduce((soma, c) => soma + c.valor, 0)
+  const faltaPagar = contas.reduce((soma, c) => soma + c.falta, 0)
   const diaDeHoje = mes === mesDe(hoje()) ? Number(hoje().slice(8)) : mes < mesDe(hoje()) ? 99 : 0
 
   return (
@@ -118,28 +119,60 @@ export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtua
               {faltaPagar > 0 ? `Falta pagar R$ ${reais(faltaPagar)}` : 'Tudo pago ✓'}
             </span>
           </div>
+          <p className="text-xs text-creme/50 -mt-2 mb-3">Bolinha = marcar pago · nome = ver o que tem dentro</p>
           <ul className="flex flex-col gap-2">
             {contasVisiveis.map(c => {
               const vencida = !c.pago && diaDeHoje > c.venceDia
+              const abriu = aberta === c.chave
               return (
-                <li key={c.chave} className="flex items-center gap-3">
-                  <button
-                    onClick={() => onMarcarPago(c, !c.pago)}
-                    role="checkbox"
-                    aria-checked={c.pago}
-                    aria-label={c.pago ? `${c.nome} pago. Desmarcar` : `Marcar ${c.nome} como pago`}
-                    className={`w-7 h-7 rounded-full shrink-0 border-2 grid place-items-center font-bold ${c.pago ? 'bg-dourado border-dourado text-couro-escuro' : 'border-creme/40'}`}
-                  >
-                    {c.pago && '✓'}
-                  </button>
-                  <span className={`flex-1 min-w-0 truncate ${c.pago ? 'text-creme/50 line-through' : ''}`}>
-                    {c.nome}
-                    {c.fatura && <span className="text-xs text-creme/50 no-underline"> · {c.gastos.length} {c.gastos.length === 1 ? 'gasto' : 'gastos'}</span>}
-                  </span>
-                  <span className={`text-xs ${vencida ? 'text-perigo font-bold' : 'text-creme/60'}`}>
-                    {c.pago ? 'pago' : vencida ? `venceu dia ${c.venceDia}` : `dia ${c.venceDia}`}
-                  </span>
-                  <span className="font-bold w-24 text-right">R$ {reais(c.valor)}</span>
+                <li key={c.chave}>
+                  <div className="flex items-center gap-3">
+                    {/* Bolinha: ✓ na categoria inteira */}
+                    <button
+                      onClick={() => onMarcarPago(c, !c.pago)}
+                      role="checkbox"
+                      aria-checked={c.pago}
+                      aria-label={c.pago ? `${c.nome} pago. Desmarcar` : `Marcar ${c.nome} como pago`}
+                      className={`w-8 h-8 rounded-full shrink-0 border-2 grid place-items-center font-bold ${c.pago ? 'bg-dourado border-dourado text-couro-escuro' : 'border-creme/40'}`}
+                    >
+                      {c.pago && '✓'}
+                    </button>
+                    {/* Nome: abre o leque com os gastos da categoria */}
+                    <button
+                      onClick={() => setAberta(abriu ? null : c.chave)}
+                      aria-expanded={abriu}
+                      className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.cor }} />
+                      <span className="min-w-0">
+                        <span className={`block truncate ${c.pago ? 'text-creme/50 line-through' : ''}`}>{c.nome}</span>
+                        <span className={`block text-xs ${vencida ? 'text-perigo font-bold' : 'text-creme/50'}`}>
+                          {c.pago ? 'pago' : vencida ? `venceu dia ${c.venceDia}` : `vence dia ${c.venceDia}`} · {c.gastos.length}{' '}
+                          {c.gastos.length === 1 ? 'gasto' : 'gastos'} {abriu ? '▴' : '▾'}
+                        </span>
+                      </span>
+                    </button>
+                    <span className="font-bold text-right whitespace-nowrap">R$ {reais(c.valor)}</span>
+                  </div>
+                  {abriu && (
+                    <ul className="ml-11 mt-2 mb-1 flex flex-col gap-1.5 border-l-2 border-dashed border-creme/20 pl-3 text-sm">
+                      {c.gastos.map(g => {
+                        const pago = g.pagoEm.includes(c.mesPagamento)
+                        return (
+                          <li key={g.id} className={`flex gap-2 ${pago ? 'text-creme/50' : ''}`}>
+                            <span className="text-creme/50 w-11 shrink-0">{dataCurta(g.dataNoMes)}</span>
+                            <span className="flex-1 min-w-0 truncate">
+                              {g.descricao}
+                              {g.parcela && <span className="text-dourado-claro"> ({g.parcela}/{g.parcelas})</span>}
+                              {g.fixo && ' 🔁'}
+                              {pago && ' ✓'}
+                            </span>
+                            <span className="whitespace-nowrap">R$ {reais(g.valor)}</span>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
                 </li>
               )
             })}

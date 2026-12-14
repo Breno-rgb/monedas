@@ -1,18 +1,20 @@
-// Janela de EDITAR um gasto ou uma entrada (nome, valor, data, categoria, vencimento).
-// Serve pros dois: os campos de categoria e vencimento só aparecem se a tela mandar.
+// Janela de EDITAR um gasto ou uma entrada (nome, valor, data, categoria).
+// Serve pros dois: o campo de categoria só aparece se a tela mandar.
+// O vencimento é da categoria: se a categoria escolhida não tiver, pede o dia aqui.
 // Pra parcelado e fixo, pergunta até onde a mudança vale ("alcance").
 // No gasto dá pra TROCAR O TIPO (uma vez / parcelado / todo mês): aí ele é recriado do jeito novo.
 import { useState } from 'react'
 import type { Categoria } from '../lib/tipos'
 import { paraNumero, reais } from '../lib/dinheiro'
-import OpcoesVencimento from './OpcoesVencimento'
+import SelectDia from './SelectDia'
 import { mesDe, mudarMes, nomeDoMes } from '../lib/datas'
 
 export type Tipo = 'uma-vez' | 'parcelado' | 'fixo'
 // Como o gasto está hoje (total = soma das parcelas; dataBase = data da compra)
 export type TipoAtual = { tipo: Tipo; vezes: number; aPartirDe: string; total: number; dataBase: string }
 export type Campos = {
-  descricao: string; valor: number; data: string; categoriaId?: string; venceDia?: number | null
+  descricao: string; valor: number; data: string; categoriaId?: string
+  venceCategoria?: number // a categoria escolhida não tinha vencimento: o dia escolhido aqui vai pra ela
   conversao?: { tipo: Tipo; vezes: number; aPartirDe: string } // veio = trocou o tipo (valor = total)
 }
 export type Alcance = 'este' | 'todos'
@@ -21,7 +23,6 @@ type Props = {
   titulo: string
   inicial: Campos
   categorias?: Categoria[] // veio = mostra o campo de categoria (só gasto)
-  comVencimento?: boolean // mostra o campo "vence dia" (só gasto)
   mostrarData: boolean // fixo e "todas as parcelas" não mudam a data
   alcance?: { pergunta: string; este: string; todos: string } // parcelado/fixo
   onSalvar: (campos: Campos, alcance: Alcance) => Promise<void>
@@ -32,12 +33,12 @@ type Props = {
 const VEZES = Array.from({ length: 47 }, (_, i) => i + 2) // 2x a 48x
 
 
-export default function Editar({ titulo, inicial, categorias, comVencimento, mostrarData, alcance, onSalvar, onFechar, tipo: atual }: Props) {
+export default function Editar({ titulo, inicial, categorias, mostrarData, alcance, onSalvar, onFechar, tipo: atual }: Props) {
   const [descricao, setDescricao] = useState(inicial.descricao)
   const [valor, setValor] = useState(reais(inicial.valor))
   const [data, setData] = useState(inicial.data)
   const [categoriaId, setCategoriaId] = useState(inicial.categoriaId ?? '')
-  const [venceDia, setVenceDia] = useState(inicial.venceDia ?? null)
+  const [venceCategoria, setVenceCategoria] = useState<number | null>(null)
   const [qual, setQual] = useState<Alcance>('este')
   const [tipo, setTipo] = useState<Tipo | undefined>(atual?.tipo)
   const [vezes, setVezes] = useState(atual?.vezes ?? 12)
@@ -78,17 +79,20 @@ export default function Editar({ titulo, inicial, categorias, comVencimento, mos
     }
   }
   const [erro, setErro] = useState('')
+  const escolhida = categorias?.find(c => c.id === categoriaId)
+  const faltaVencimento = !!escolhida && !escolhida.venceDia
   const [salvando, setSalvando] = useState(false)
 
   async function salvar() {
     const numero = paraNumero(valor)
     if (descricao.trim() === '') return setErro('O nome não pode ficar vazio.')
     if (isNaN(numero) || numero <= 0) return setErro('Coloque um valor maior que zero.')
+    if (faltaVencimento && !venceCategoria) return setErro(`Escolha o dia que ${escolhida?.nome} vence.`)
     setSalvando(true)
     try {
       await onSalvar(
         {
-          descricao: descricao.trim(), valor: numero, data, categoriaId: categorias ? categoriaId : undefined, venceDia: comVencimento ? venceDia : undefined,
+          descricao: descricao.trim(), valor: numero, data, categoriaId: categorias ? categoriaId : undefined, venceCategoria: faltaVencimento && venceCategoria ? venceCategoria : undefined,
           conversao: mudouTipo && tipo ? { tipo, vezes, aPartirDe } : undefined,
         },
         qual,
@@ -194,13 +198,10 @@ export default function Editar({ titulo, inicial, categorias, comVencimento, mos
             </select>
           </>
         )}
-        {comVencimento && (
+        {faltaVencimento && (
           <>
-            <p className={rotulo}>Vencimento</p>
-            <select value={venceDia ?? ''} onChange={e => setVenceDia(e.target.value === '' ? null : Number(e.target.value))} className={campo}>
-              <OpcoesVencimento categoria={categorias?.find(c => c.id === categoriaId)} />
-            </select>
-
+            <p className={rotulo}>{escolhida?.nome} vence que dia?</p>
+            <SelectDia valor={venceCategoria} onMudar={setVenceCategoria} className={campo} />
           </>
         )}
 

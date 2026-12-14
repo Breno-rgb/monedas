@@ -25,12 +25,12 @@ const PASSOS: Passo[] = [
   {
     tela: 'gastos',
     titulo: 'Anote cada gasto',
-    texto: 'Coloque com o quê, quanto, o dia e a categoria (escolha uma ou crie uma nova ali mesmo). Parcelado ou de todo mês (aluguel)? Escolha ali. Conta com vencimento ganha um ✓ pra marcar quando pagar. Errou? Toque no gasto pra editar.',
+    texto: 'Coloque com o quê, quanto, o dia e a categoria (escolha uma ou crie uma nova ali mesmo). Parcelado ou de todo mês (aluguel)? Escolha ali. Categoria nova pede o dia que vence, uma vez só. Errou? Toque no gasto pra editar.',
   },
   {
     tela: 'categorias',
     titulo: 'Pra onde foi o dinheiro',
-    texto: 'A pizza mostra quanto foi pra cada categoria. Cartão de crédito? Dê um vencimento pra categoria e marque "fatura do mês seguinte": as compras viram uma fatura só, com ✓.',
+    texto: 'A pizza mostra quanto foi pra cada categoria. Cada categoria tem um dia de vencimento: no Início, os gastos dela viram uma conta só. Bolinha marca pago, o nome mostra o que tem dentro.',
   },
   {
     tela: 'conta',

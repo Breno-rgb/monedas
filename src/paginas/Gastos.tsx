@@ -5,17 +5,17 @@ import { paraNumero, reais } from '../lib/dinheiro'
 import { dataCurta, hoje, mesDe, mudarMes, nomeDoMes } from '../lib/datas'
 import { situacao } from '../lib/saldo'
 import type { ItemMover } from '../lib/mover'
-import OpcoesVencimento from '../componentes/OpcoesVencimento'
+import SelectDia from '../componentes/SelectDia'
 
 // Tela de gastos: formulário pra anotar (uma vez, parcelado ou todo mês), a lista do mês
 // (toque no gasto pra editar; ✓ nas contas com vencimento) e o "mover lançamentos de mês".
 
 // novaCategoria: quando a pessoa cria a categoria ali na hora (aí o categoriaId vem vazio)
 // fixo: repete todo mês (aluguel, internet...)
-// venceDia: conta a pagar (ganha ✓). aPartirDe: parcelado que começa num mês depois ("AAAA-MM")
+// venceCategoria: a categoria ainda não tinha vencimento e a pessoa escolheu agora. aPartirDe: parcelado que começa num mês depois ("AAAA-MM")
 export type Compra = {
   descricao: string; valor: number; categoriaId: string; data: string; fixo: boolean
-  venceDia: number | null; novaCategoria?: string; aPartirDe?: string
+  venceCategoria: number | null; novaCategoria?: string; aPartirDe?: string
 }
 
 type Props = {
@@ -27,7 +27,6 @@ type Props = {
   onAnotar: (compra: Compra, vezes: number) => Promise<string> // vezes = 1 é à vista. Devolve o id da categoria usada
   onApagar: (gasto: GastoNoMes, todos: boolean) => void // todos = todas as parcelas / todos os meses
   onEditar: (gasto: GastoNoMes) => void
-  onMarcarPago: (gasto: GastoNoMes, pago: boolean, mesPagamento: string) => void
   itensMover: ItemMover[] // o que pode ser movido deste mês (lib/mover.ts)
   onMover: (meses: number, itens: ItemMover[]) => Promise<void>
 }
@@ -37,7 +36,7 @@ const OPCOES_DE_VEZES = Array.from({ length: 23 }, (_, i) => i + 2) // 2x até 2
 type Tipo = 'uma-vez' | 'parcelado' | 'fixo'
 
 export default function Gastos(props: Props) {
-  const { gastosDoMes, mes, categorias, membros, meuId, onAnotar, onApagar, onEditar, onMarcarPago, itensMover, onMover } = props
+  const { gastosDoMes, mes, categorias, membros, meuId, onAnotar, onApagar, onEditar, itensMover, onMover } = props
   // MEMÓRIA desta tela: o que está sendo digitado
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
@@ -47,7 +46,7 @@ export default function Gastos(props: Props) {
   const [tipo, setTipo] = useState<Tipo>('uma-vez')
   const [vezes, setVezes] = useState(12)
   const [aPartirDe, setAPartirDe] = useState('') // '' = a 1ª parcela é no mês da data
-  const [venceDia, setVenceDia] = useState<number | null>(null)
+  const [venceCategoria, setVenceCategoria] = useState<number | null>(null) // só quando a categoria não tem vencimento
   const [movendo, setMovendo] = useState(false) // abriu o painel "mover lançamentos"
   const [escolhidos, setEscolhidos] = useState<Set<string>>(new Set()) // itens marcados pra mover
   const [salvando, setSalvando] = useState(false)
@@ -65,6 +64,9 @@ export default function Gastos(props: Props) {
   const NOVA = 'nova' // valor da opção "+ Nova categoria" no select
   const escolhida = categoriaId === NOVA || porId.has(categoriaId) ? categoriaId : (categorias[0]?.id ?? '') // se a categoria sumiu, usa a 1ª
   const casal = membros.length > 1
+  // A categoria escolhida ainda não tem dia de vencimento? Então pede (uma vez só: fica salvo na categoria)
+  const faltaVencimento = escolhida === NOVA || !porId.get(escolhida)?.venceDia
+  const nomeDaEscolhida = escolhida === NOVA ? nomeNova.trim() || 'A categoria nova' : (porId.get(escolhida)?.nome ?? 'A categoria')
   const nomeDe = (id: string | null) => (id === meuId ? 'você' : membros.find(m => m.usuarioId === id)?.nome || 'seu par')
 
   // AÇÃO: confere o formulário e entrega a compra pro App guardar
@@ -73,6 +75,7 @@ export default function Gastos(props: Props) {
     if (descricao.trim() === '') return setErro('Escreva com o quê você gastou.')
     if (!valorValido) return setErro('Coloque um valor maior que zero.')
     if (escolhida === NOVA && nomeNova.trim() === '') return setErro('Dê um nome pra categoria nova.')
+    if (faltaVencimento && !venceCategoria) return setErro(`Escolha o dia que ${nomeDaEscolhida} vence.`)
     setSalvando(true)
     try {
       const compra: Compra = {
@@ -82,7 +85,7 @@ export default function Gastos(props: Props) {
         novaCategoria: escolhida === NOVA ? nomeNova.trim() : undefined,
         data,
         fixo: tipo === 'fixo',
-        venceDia,
+        venceCategoria: faltaVencimento ? venceCategoria : null,
         aPartirDe: parcelado && aPartirDe ? aPartirDe : undefined,
       }
       const usada = await onAnotar(compra, parcelado ? vezes : 1)
@@ -92,7 +95,7 @@ export default function Gastos(props: Props) {
       setValor('')
       setTipo('uma-vez')
       setAPartirDe('')
-      setVenceDia(null)
+      setVenceCategoria(null)
     } catch (falha) {
       setErro((falha as Error).message)
     } finally {
@@ -139,6 +142,14 @@ export default function Gastos(props: Props) {
         </select>
         {escolhida === NOVA && (
           <input value={nomeNova} onChange={e => setNomeNova(e.target.value)} placeholder="Nome da categoria (ex: Pet, Moto)" maxLength={40} autoFocus className={campo} />
+        )}
+        {/* Categoria sem vencimento: pede o dia uma vez só (depois todo gasto dela já vence nesse dia) */}
+        {faltaVencimento && (
+          <label className="flex flex-col gap-1.5 bg-couro-escuro/60 rounded-xl p-3 text-sm">
+            <span className="text-dourado-claro font-bold">📅 {nomeDaEscolhida} vence que dia?</span>
+            <span className="text-creme/60 -mt-1">Só precisa escolher uma vez: fica salvo na categoria.</span>
+            <SelectDia valor={venceCategoria} onMudar={setVenceCategoria} className={campo} />
+          </label>
         )}
 
         {/* Como foi pago: uma vez, parcelado ou todo mês */}
@@ -194,10 +205,6 @@ export default function Gastos(props: Props) {
           </label>
         )}
 
-        {/* Conta a pagar: com vencimento, ganha o ✓ de pago */}
-        <select value={venceDia ?? ''} onChange={e => setVenceDia(e.target.value === '' ? null : Number(e.target.value))} className={campo} aria-label="Vencimento">
-          <OpcoesVencimento categoria={porId.get(escolhida)} />
-        </select>
 
         {erro && <p role="alert" className="text-sm text-perigo font-bold">{erro}</p>}
         <button disabled={salvando} className="bg-roxo rounded-xl py-3 font-bold disabled:opacity-60">
@@ -211,26 +218,14 @@ export default function Gastos(props: Props) {
         <ul className="flex flex-col gap-2">
           {ordenados.map(gasto => {
             const categoria = porId.get(gasto.categoriaId)
-            // comum (sem vencimento) · conta (vencimento só dele, ✓ aqui) · categoria (vai na conta/fatura da categoria)
+            // O vencimento vem da categoria: o gasto entra na conta dela (o ✓ fica no Início)
             const sit = situacao(gasto, categorias, mes)
-            const pago = sit.tipo !== 'comum' && sit.pago
-            const vencida = sit.tipo === 'conta' && !pago && hojeNoMes > sit.venceDia
+            const pago = sit.tipo === 'categoria' && sit.pago
+            const vencida = sit.tipo === 'categoria' && !pago && hojeNoMes > sit.venceDia
             return (
               <li key={gasto.id} className="bg-couro-escuro/60 rounded-xl px-4 py-3">
                 <div className="flex items-center gap-3">
-                  {sit.tipo === 'conta' ? (
-                    <button
-                      onClick={() => onMarcarPago(gasto, !pago, mes)}
-                      role="checkbox"
-                      aria-checked={pago}
-                      aria-label={pago ? 'Pago. Desmarcar' : 'Marcar como pago'}
-                      className={`w-7 h-7 rounded-full shrink-0 border-2 grid place-items-center font-bold ${pago ? 'bg-dourado border-dourado text-couro-escuro' : 'border-creme/40'}`}
-                    >
-                      {pago && '✓'}
-                    </button>
-                  ) : (
-                    <span className="w-3 h-3 rounded-full shrink-0 mx-2" style={{ backgroundColor: categoria?.cor ?? '#9C8A7A' }} />
-                  )}
+                  <span className="w-3 h-3 rounded-full shrink-0 mx-2" style={{ backgroundColor: categoria?.cor ?? '#9C8A7A' }} />
                   <button onClick={() => onEditar(gasto)} className="flex-1 min-w-0 text-left" aria-label={`Editar ${gasto.descricao}`}>
                     <p className="truncate">
                       {gasto.descricao}
@@ -242,18 +237,12 @@ export default function Gastos(props: Props) {
                       {gasto.fixo && ' · todo mês'}
                       {casal && ` · por ${nomeDe(gasto.criadoPor)}`}
                     </p>
-                    {sit.tipo === 'conta' && (
+                    {sit.tipo === 'categoria' ? (
                       <p className={`text-xs font-bold ${pago ? 'text-dourado-claro' : vencida ? 'text-perigo' : 'text-creme/70'}`}>
-                        {pago ? 'Pago ✓' : vencida ? `Venceu dia ${sit.venceDia}!` : `Vence dia ${sit.venceDia}`}
+                        {pago ? 'Pago ✓' : `${vencida ? 'Venceu' : 'Vence'} dia ${sit.venceDia} com ${categoria?.nome ?? 'a categoria'}`}
                       </p>
-                    )}
-                    {sit.tipo === 'categoria' && (
-                      <p className={`text-xs font-bold ${pago ? 'text-dourado-claro' : 'text-creme/70'}`}>
-                        {sit.mesPagamento !== mes
-                          ? `Na fatura de ${nomeDoMes(sit.mesPagamento).split(' ')[0].toLowerCase()} (dia ${sit.venceDia})`
-                          : `Vence dia ${sit.venceDia} com ${categoria?.nome ?? 'a categoria'}`}
-                        {pago && ' · pago ✓'}
-                      </p>
+                    ) : (
+                      <p className="text-xs text-dourado-claro">⚠ {categoria?.nome ?? 'A categoria'} está sem dia de vencimento</p>
                     )}
                   </button>
                   <span className="font-bold whitespace-nowrap">R$ {reais(gasto.valor)}</span>
