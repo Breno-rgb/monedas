@@ -12,9 +12,10 @@ type Props = {
   onSairDaCarteira: () => void
   onVerTutorial: () => void
   onSair: () => void
+  onAbrirRoles: () => void
 }
 
-export default function Conta({ usuario, membros, onCriarConvite, onSairDaCarteira, onVerTutorial, onSair }: Props) {
+export default function Conta({ usuario, membros, onCriarConvite, onSairDaCarteira, onVerTutorial, onSair, onAbrirRoles }: Props) {
   // MEMÓRIA desta tela
   const [link, setLink] = useState('') // link do convite, depois de criado
   const [copiado, setCopiado] = useState(false)
@@ -105,6 +106,17 @@ export default function Conta({ usuario, membros, onCriarConvite, onSairDaCartei
           </>
         )}
         {erro && <p role="alert" className="text-sm text-perigo font-bold">{erro}</p>}
+      </section>
+
+      {/* Rolê com amigos */}
+      <section className="bg-couro rounded-3xl p-5 flex flex-col gap-3">
+        <h2 className="font-bold text-lg">🎉 Rolê com amigos</h2>
+        <p className="text-sm text-creme/80">
+          Churrasco, praia, viagem… Lance quem pagou cada compra e o app diz quanto cada um gastou e quem manda Pix pra quem. Os amigos não precisam do app.
+        </p>
+        <button onClick={onAbrirRoles} className="botao-3d bg-roxo rounded-xl py-3 font-bold">
+          Abrir rolês
+        </button>
       </section>
 
       <InstalarApp />

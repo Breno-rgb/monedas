@@ -8,7 +8,9 @@
 // (as regras RLS do supabase/schema.sql), não este arquivo.
 
 import { createClient, type AuthError, type User } from '@supabase/supabase-js'
-import type { Carteira, Categoria, Entrada, Fechamento, Gasto, Membro, MudancaEntrada, MudancaGasto, NovaEntrada, NovoGasto, Usuario } from './tipos'
+import type {
+  Carteira, Categoria, Entrada, Fechamento, Gasto, GastoDoRole, Membro, MudancaEntrada, MudancaGasto, NovaEntrada, NovoGasto, PessoaDoRole, Role, Usuario,
+} from './tipos'
 import { CATEGORIAS_PADRAO } from './categorias'
 import { mudarMes, somarMeses } from './datas'
 
@@ -54,6 +56,15 @@ export type Servico = {
   apagarEntrada(id: string): Promise<void>
   pararEntrada(id: string, aPartirDe: string | null): Promise<void> // fixa: para de entrar a partir desse mês
   fecharMes(carteiraId: string, mes: string, guardado: number): Promise<void> // resposta do pop-up
+
+  // Rolê com amigos
+  listarRoles(carteiraId: string): Promise<Role[]>
+  criarRole(carteiraId: string, nome: string, pessoas: string[]): Promise<Role>
+  adicionarPessoa(roleId: string, nome: string): Promise<PessoaDoRole>
+  anotarNoRole(roleId: string, gasto: Omit<GastoDoRole, 'id'>): Promise<GastoDoRole>
+  apagarDoRole(gastoId: string): Promise<void>
+  encerrarRole(roleId: string, encerrado: boolean): Promise<void>
+  apagarRole(roleId: string): Promise<void>
 
   criarConvite(carteiraId: string): Promise<string>
   verConvite(codigo: string): Promise<string | null>
@@ -107,6 +118,19 @@ const gastoDoBanco = (r: LinhaGasto): Gasto => ({
   id: r.id, descricao: r.descricao, valor: Number(r.valor), categoriaId: r.categoria_id, data: r.data,
   criadoPor: r.criado_por, grupo: r.grupo, parcela: r.parcela, parcelas: r.parcelas,
   fixo: r.fixo ?? false, paraEm: r.para_em ?? null, venceDia: r.vence_dia ?? null, pagoEm: r.pago_em ?? [],
+})
+
+// Rolê: linhas do banco → formato do app
+type LinhaPessoa = { id: string; nome: string; ordem: number }
+type LinhaGastoRole = { id: string; descricao: string; valor: number | string; pagou_id: string; participantes: string[] | null; data: string }
+type LinhaRole = { id: string; nome: string; encerrado: boolean; criado_em: string; role_pessoas?: LinhaPessoa[]; role_gastos?: LinhaGastoRole[] }
+const gastoDoRoleDoBanco = (r: LinhaGastoRole): GastoDoRole => ({
+  id: r.id, descricao: r.descricao, valor: Number(r.valor), pagouId: r.pagou_id, participantes: r.participantes ?? [], data: r.data,
+})
+const roleDoBanco = (r: LinhaRole): Role => ({
+  id: r.id, nome: r.nome, encerrado: r.encerrado, criadoEm: r.criado_em,
+  pessoas: [...(r.role_pessoas ?? [])].sort((a, b) => a.ordem - b.ordem).map(p => ({ id: p.id, nome: p.nome })),
+  gastos: (r.role_gastos ?? []).map(gastoDoRoleDoBanco).sort((a, b) => a.data.localeCompare(b.data)),
 })
 
 // Mudança com nomes do app → nomes do banco (só os campos que vieram)
@@ -327,6 +351,45 @@ function criarSupabase(url: string, chave: string): Servico {
       if (error) traduzir(error)
     },
 
+    // ----- rolê -----
+    async listarRoles(carteiraId) {
+      // Busca os rolês JÁ com as pessoas e os gastos de cada um (uma ida só ao banco)
+      const { data, error } = await sb.from('roles').select('*, role_pessoas(*), role_gastos(*)').eq('carteira_id', carteiraId).order('criado_em', { ascending: false })
+      if (error) traduzir(error)
+      return (data as LinhaRole[]).map(roleDoBanco)
+    },
+    async criarRole(carteiraId, nome, pessoas) {
+      const { data, error } = await sb.from('roles').insert({ carteira_id: carteiraId, nome }).select().single()
+      if (error) traduzir(error)
+      const r = data as LinhaRole
+      const ps = await sb.from('role_pessoas').insert(pessoas.map((n, i) => ({ role_id: r.id, nome: n, ordem: i }))).select()
+      if (ps.error) traduzir(ps.error)
+      return roleDoBanco({ ...r, role_pessoas: ps.data as LinhaPessoa[], role_gastos: [] })
+    },
+    async adicionarPessoa(roleId, nome) {
+      const { data, error } = await sb.from('role_pessoas').insert({ role_id: roleId, nome, ordem: 99 }).select().single()
+      if (error) traduzir(error)
+      return { id: (data as LinhaPessoa).id, nome: (data as LinhaPessoa).nome }
+    },
+    async anotarNoRole(roleId, g) {
+      const { data, error } = await sb.from('role_gastos')
+        .insert({ role_id: roleId, descricao: g.descricao, valor: g.valor, pagou_id: g.pagouId, participantes: g.participantes, data: g.data }).select().single()
+      if (error) traduzir(error)
+      return gastoDoRoleDoBanco(data as LinhaGastoRole)
+    },
+    async apagarDoRole(gastoId) {
+      const { error } = await sb.from('role_gastos').delete().eq('id', gastoId)
+      if (error) traduzir(error)
+    },
+    async encerrarRole(roleId, encerrado) {
+      const { error } = await sb.from('roles').update({ encerrado }).eq('id', roleId)
+      if (error) traduzir(error)
+    },
+    async apagarRole(roleId) {
+      const { error } = await sb.from('roles').delete().eq('id', roleId)
+      if (error) traduzir(error)
+    },
+
     // ----- casal -----
     async criarConvite(carteiraId) {
       const codigo = sortearCodigo()
@@ -358,6 +421,7 @@ type BancoDemo = {
   usuarios: { id: string; email: string; nome: string; senhaHash: string }[]
   sessao: string | null
   carteiras: Record<string, Carteira> // uma por pessoa (a chave é o id da pessoa)
+  roles?: Record<string, Role[]> // rolês de cada carteira (a chave é o id da carteira)
 }
 const CHAVE_DEMO = 'monedas-demo-v1'
 
@@ -385,6 +449,11 @@ function criarDemo(): Servico {
     const c = Object.values(banco.carteiras).find(x => x.id === id)
     if (!c) throw new Error('Carteira não encontrada.')
     return c
+  }
+  const acharRole = (id: string) => {
+    const r = Object.values(banco.roles ?? {}).flat().find(x => x.id === id)
+    if (!r) throw new Error('Rolê não encontrado.')
+    return r
   }
   const semCasal = () => {
     throw new Error('A carteira a dois só funciona com o Supabase ligado (veja o PASSO-A-PASSO.md).')
@@ -524,6 +593,38 @@ function criarDemo(): Servico {
     async fecharMes(carteiraId, mes, guardado) {
       const c = carteiraPorId(carteiraId)
       c.fechamentos = [...c.fechamentos.filter(f => f.mes !== mes), { mes, guardado }]
+      salvar()
+    },
+
+    async listarRoles(carteiraId) {
+      return structuredClone(banco.roles?.[carteiraId] ?? [])
+    },
+    async criarRole(carteiraId, nome, pessoas) {
+      const role: Role = { id: crypto.randomUUID(), nome, encerrado: false, criadoEm: new Date().toISOString(), pessoas: pessoas.map(n => ({ id: crypto.randomUUID(), nome: n })), gastos: [] }
+      banco.roles ??= {}
+      banco.roles[carteiraId] = [role, ...(banco.roles[carteiraId] ?? [])]
+      salvar()
+      return structuredClone(role)
+    },
+    async adicionarPessoa(roleId, nome) {
+      const pessoa = { id: crypto.randomUUID(), nome }
+      acharRole(roleId).pessoas.push(pessoa); salvar()
+      return pessoa
+    },
+    async anotarNoRole(roleId, g) {
+      const gasto = { ...g, id: crypto.randomUUID() }
+      acharRole(roleId).gastos.push(gasto); salvar()
+      return gasto
+    },
+    async apagarDoRole(gastoId) {
+      for (const lista of Object.values(banco.roles ?? {})) for (const r of lista) r.gastos = r.gastos.filter(g => g.id !== gastoId)
+      salvar()
+    },
+    async encerrarRole(roleId, encerrado) {
+      acharRole(roleId).encerrado = encerrado; salvar()
+    },
+    async apagarRole(roleId) {
+      for (const [k, lista] of Object.entries(banco.roles ?? {})) banco.roles![k] = lista.filter(r => r.id !== roleId)
       salvar()
     },
 

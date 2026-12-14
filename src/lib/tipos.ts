@@ -68,4 +68,17 @@ export type Carteira = {
 
 export type Usuario = { id: string; email: string; nome: string }
 
-export type Tela = 'inicio' | 'gastos' | 'entradas' | 'categorias' | 'conta'
+export type Tela = 'inicio' | 'gastos' | 'entradas' | 'categorias' | 'conta' | 'roles'
+
+// ---------- ROLÊ com amigos (racha) ----------
+// Os amigos não têm conta: são só nomes. O rolê fica na carteira de quem organizou.
+export type PessoaDoRole = { id: string; nome: string }
+export type GastoDoRole = {
+  id: string
+  descricao: string
+  valor: number
+  pagouId: string // quem pagou (uma PessoaDoRole)
+  participantes: string[] // entre quem divide; vazio = todo mundo
+  data: string
+}
+export type Role = { id: string; nome: string; encerrado: boolean; criadoEm: string; pessoas: PessoaDoRole[]; gastos: GastoDoRole[] }

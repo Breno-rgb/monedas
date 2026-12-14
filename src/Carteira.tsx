@@ -22,6 +22,7 @@ import Gastos, { type Compra } from './paginas/Gastos'
 import Entradas from './paginas/Entradas'
 import Categorias from './paginas/Categorias'
 import Conta from './paginas/Conta'
+import Roles from './paginas/Roles'
 
 // A CARTEIRA é o "gerente" (o que antes era o App): guarda a memória,
 // faz as ações e decide qual tela mostrar. Só aparece depois que a pessoa entrou.
@@ -570,8 +571,8 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
               {par ? `você + ${par.nome.split(' ')[0] || 'seu par'} 💑` : 'sua carteira'}
             </span>
           </div>
-          {/* Seletor de mês: uma alça de couro com botões de pressão */}
-          <div className="flex items-center justify-between mt-4 bg-couro rounded-full px-1.5 py-1.5 border border-dourado/30">
+          {/* Seletor de mês: uma alça de couro com botões de pressão (no rolê não precisa) */}
+          <div className={`${tela === 'roles' ? 'hidden' : 'flex'} items-center justify-between mt-4 bg-couro rounded-full px-1.5 py-1.5 border border-dourado/30`}>
             <button onClick={() => trocarMes(-1)} className="pressao" aria-label="Mês anterior">‹</button>
             <span className="font-bold text-lg">{nomeDoMes(mes)}</span>
             <button onClick={() => trocarMes(1)} className="pressao" aria-label="Próximo mês">›</button>
@@ -633,7 +634,11 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
             onSairDaCarteira={sairDaCarteira}
             onVerTutorial={abrirTutorial}
             onSair={() => dados.sair()}
+            onAbrirRoles={() => irPara('roles')}
           />
+        )}
+        {tela === 'roles' && (
+          <Roles carteiraId={carteira.id} meuNome={usuario.nome} aviso={mostrarAviso} onVoltar={() => irPara('conta')} />
         )}
       </main>
 
