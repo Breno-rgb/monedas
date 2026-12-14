@@ -6,12 +6,14 @@ import { dados } from '../lib/dados'
 import { dataCurta } from '../lib/datas'
 import { ehIphone } from '../lib/instalar'
 import { tocar } from '../lib/sons'
+import { bloqueioLigado, ligarBloqueio } from '../lib/aparelho'
 
 export default function FaceId() {
   const [lista, setLista] = useState<{ id: string; nome: string; criadoEm: string }[] | null>(null)
   const [erro, setErro] = useState('')
   const [ok, setOk] = useState('')
   const [ocupado, setOcupado] = useState(false)
+  const [cadeado, setCadeado] = useState(bloqueioLigado()) // pedir Face ID toda vez que abrir
   const nomeDoJeito = ehIphone() ? 'Face ID' : 'digital ou rosto'
 
   const carregar = () => dados.listarFaceIds().then(setLista).catch(() => setLista([]))
@@ -28,7 +30,9 @@ export default function FaceId() {
     try {
       await dados.ativarFaceId()
       tocar('anotar')
-      setOk(`Pronto! Da próxima vez, toque em "Entrar com ${nomeDoJeito}".`)
+      ligarBloqueio(true) // já liga o cadeado: é pra isso que a pessoa ativou
+      setCadeado(true)
+      setOk(`Pronto! Agora o app pede o ${nomeDoJeito} toda vez que abrir.`)
       await carregar()
     } catch (falha) {
       setErro((falha as Error).message)
@@ -42,7 +46,12 @@ export default function FaceId() {
     try {
       await dados.removerFaceId(id)
       tocar('apagar')
-      await carregar()
+      const restantes = await dados.listarFaceIds()
+      setLista(restantes)
+      if (restantes.length === 0) {
+        ligarBloqueio(false) // sem Face ID cadastrado, não dá pra destrancar: desliga o cadeado
+        setCadeado(false)
+      }
     } catch (falha) {
       setErro((falha as Error).message)
     }
@@ -64,6 +73,26 @@ export default function FaceId() {
             </li>
           ))}
         </ul>
+      )}
+      {lista && lista.length > 0 && (
+        <label className="flex items-center justify-between gap-3">
+          <span>
+            <b>Pedir {nomeDoJeito} toda vez</b>
+            <span className="block text-sm text-creme/60">Ao abrir o app e ao voltar depois de 1 minuto</span>
+          </span>
+          <button
+            role="switch"
+            aria-checked={cadeado}
+            onClick={() => {
+              ligarBloqueio(!cadeado)
+              setCadeado(!cadeado)
+              tocar('popup')
+            }}
+            className={`w-14 h-8 rounded-full p-1 transition-colors shrink-0 ${cadeado ? 'bg-dourado' : 'bg-couro-claro'}`}
+          >
+            <span className={`block w-6 h-6 rounded-full bg-creme transition-transform ${cadeado ? 'translate-x-6' : ''}`} />
+          </button>
+        </label>
       )}
       <button onClick={ativar} disabled={ocupado} className="botao-3d bg-dourado text-couro-escuro rounded-xl py-3 font-bold disabled:opacity-60">
         {ocupado ? 'Aguarde…' : lista && lista.length > 0 ? 'Ativar em outro aparelho' : `Ativar ${nomeDoJeito} neste celular`}

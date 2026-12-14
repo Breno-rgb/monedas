@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Usuario } from './lib/tipos'
 import { dados, recadoDoLink } from './lib/dados'
-import { conviteGuardado, guardarConvite } from './lib/aparelho'
+import { bloqueioLigado, conviteGuardado, guardarConvite } from './lib/aparelho'
+import Bloqueio from './componentes/Bloqueio'
 import { Entrar, NovaSenha } from './paginas/Entrar'
 import Carteira from './Carteira'
 
@@ -15,6 +16,8 @@ export default function App() {
   const [conferindo, setConferindo] = useState(true) // ainda vendo se tem alguém logado
   const [senhaNova, setSenhaNova] = useState(false)
   const [quemConvidou, setQuemConvidou] = useState<string | null>(null)
+  // Cadeado: começa trancado se a pessoa ligou "Pedir Face ID toda vez" neste celular
+  const [trancado, setTrancado] = useState(() => bloqueioLigado())
 
   // 1. Chegou por um link de convite? (monedas.app/?convite=abc...)
   useEffect(() => {
@@ -40,9 +43,25 @@ export default function App() {
     })
   }, [])
 
+  // Saiu do app e voltou depois de 1 minuto? Tranca de novo.
+  useEffect(() => {
+    let saiuEm = 0
+    const mudou = () => {
+      if (document.visibilityState === 'hidden') saiuEm = Date.now()
+      else if (saiuEm && Date.now() - saiuEm > 60_000 && bloqueioLigado()) setTrancado(true)
+    }
+    document.addEventListener('visibilitychange', mudou)
+    return () => document.removeEventListener('visibilitychange', mudou)
+  }, [])
+
   if (conferindo) return null
   if (senhaNova) return <NovaSenha aoTerminar={() => setSenhaNova(false)} />
   if (!usuario) return <Entrar quemConvidou={quemConvidou} recado={recadoDoLink?.erro ? recadoDoLink.texto : null} />
   // key: se trocar de pessoa, a Carteira começa do zero
-  return <Carteira key={usuario.id} usuario={usuario} quemConvidou={quemConvidou} recado={recadoDoLink?.erro ? null : (recadoDoLink?.texto ?? null)} />
+  return (
+    <>
+      <Carteira key={usuario.id} usuario={usuario} quemConvidou={quemConvidou} recado={recadoDoLink?.erro ? null : (recadoDoLink?.texto ?? null)} />
+      {trancado && bloqueioLigado() && <Bloqueio onAbrir={() => setTrancado(false)} />}
+    </>
+  )
 }

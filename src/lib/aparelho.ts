@@ -86,3 +86,7 @@ export function esquecerDadosAntigos() {
   gravar('monedas:gastos', null)
   gravar('monedas:categorias', null)
 }
+
+// ---------- cadeado com Face ID ao abrir o app ----------
+export const bloqueioLigado = () => ler('monedas:bloqueio') === '1'
+export const ligarBloqueio = (ligado: boolean) => gravar('monedas:bloqueio', ligado ? '1' : null)
