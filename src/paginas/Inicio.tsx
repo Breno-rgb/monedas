@@ -3,6 +3,7 @@ import { contaPaga, type GastoNoMes, type Resumo } from '../lib/saldo'
 import { reais } from '../lib/dinheiro'
 import { diasRestantesNoMes, hoje, mesDe } from '../lib/datas'
 import BarraLimite from '../componentes/BarraLimite'
+import { Touca } from '../componentes/Natal'
 
 // Tela inicial: responde "quanto dinheiro a gente tem?" e mostra cada categoria.
 // O número grande vem das ENTRADAS: sobra do mês passado + o que entrou − o que saiu.
@@ -16,9 +17,10 @@ type Props = {
   guardado: number // total guardado nos fechamentos de mês
   irPara: (tela: Tela) => void
   onMarcarPago: (gasto: GastoNoMes, pago: boolean) => void
+  natal: boolean // mostra a touca do Noel no cartão principal
 }
 
-export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtual, guardado, irPara, onMarcarPago }: Props) {
+export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtual, guardado, irPara, onMarcarPago, natal }: Props) {
   // CONTAS: tudo calculado a partir do resumo (lib/saldo.ts)
   const { comecou, sobraAnterior, entrou, gastou, saldo } = resumo
   const disponivel = entrou + Math.max(sobraAnterior, 0) // dinheiro que dava pra usar neste mês
@@ -42,7 +44,17 @@ export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtua
   return (
     <div className="flex flex-col gap-5">
       {/* Cartão principal: a carteira */}
-      <section className="bg-couro border-2 border-dashed border-dourado rounded-3xl p-6">
+      <section className="cartao-principal carteira bg-couro border-2 border-dashed border-dourado rounded-3xl px-6 pb-6 pt-14">
+        {/* Enfeite de carteira: cartões e nota aparecendo por trás + aba com botão de pressão */}
+        <div className="carteira-atras" aria-hidden="true">
+          <span className="c1" />
+          <span className="c2" />
+          <span className="c3" />
+        </div>
+        <div className="carteira-aba" aria-hidden="true">
+          <span className="botao-pressao" />
+        </div>
+        {natal && <Touca />}
         {comecou ? (
           <>
             <p className="text-sm text-creme/70">{saldo >= 0 ? (ehMesAtual ? 'Ainda temos' : 'Saldo do mês') : 'Passamos do dinheiro em'}</p>
@@ -90,10 +102,10 @@ export default function Inicio({ resumo, gastosDoMes, mes, categorias, ehMesAtua
       </section>
 
       <div className="grid grid-cols-2 gap-3">
-        <button onClick={() => irPara('gastos')} className="bg-roxo rounded-2xl py-4 font-bold text-lg">
+        <button onClick={() => irPara('gastos')} className="botao-3d bg-roxo rounded-2xl py-4 font-bold text-lg">
           − Gasto
         </button>
-        <button onClick={() => irPara('entradas')} className="bg-dourado text-couro-escuro rounded-2xl py-4 font-bold text-lg">
+        <button onClick={() => irPara('entradas')} className="botao-3d bg-dourado text-couro-escuro rounded-2xl py-4 font-bold text-lg">
           + Entrada
         </button>
       </div>

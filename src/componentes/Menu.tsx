@@ -7,6 +7,7 @@ type Props = {
   tela: Tela
   irPara: (tela: Tela) => void // função que o App passa pra trocar de tela
   destaque: Tela | null
+  natal: boolean // montinho de neve em cima do menu
 }
 
 const ITENS: { tela: Tela; nome: string; icone: string }[] = [
@@ -17,9 +18,9 @@ const ITENS: { tela: Tela; nome: string; icone: string }[] = [
   { tela: 'conta', nome: 'Conta', icone: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0' },
 ]
 
-export default function Menu({ tela, irPara, destaque }: Props) {
+export default function Menu({ tela, irPara, destaque, natal }: Props) {
   return (
-    <nav className={`fixed bottom-0 inset-x-0 bg-couro border-t-2 border-dashed border-dourado/60 ${destaque ? 'z-50' : 'z-30'}`}>
+    <nav className={`menu-couro fixed bottom-0 inset-x-0 border-t-2 border-dashed border-dourado/60 ${natal ? 'neve-no-menu' : ''} ${destaque ? 'z-50' : 'z-30'}`}>
       <div className="max-w-md mx-auto grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
         {ITENS.map(item => {
           const ativo = item.tela === tela
@@ -29,13 +30,16 @@ export default function Menu({ tela, irPara, destaque }: Props) {
               key={item.tela}
               onClick={() => irPara(item.tela)}
               aria-current={ativo ? 'page' : undefined}
-              className={`flex flex-col items-center gap-1 py-3 text-[11px] font-bold transition-colors ${
+              className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-bold transition-colors ${
                 aceso ? 'bg-dourado text-couro-escuro rounded-2xl my-1 mx-1' : ativo ? 'text-dourado-claro' : 'text-creme/50'
               }`}
             >
-              <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d={item.icone} />
-              </svg>
+              {/* No item ativo, o ícone fica dentro de uma moeda dourada */}
+              <span className={`w-9 h-9 rounded-full grid place-items-center ${ativo && !aceso ? 'moeda-ativa' : ''}`}>
+                <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={item.icone} />
+                </svg>
+              </span>
               {item.nome}
             </button>
           )

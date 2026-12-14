@@ -37,3 +37,94 @@ input[type="date"] {
 @media (prefers-reduced-motion: reduce) {
   .entra-de-baixo, .entra-de-cima { animation: none; }
 }
+
+
+/* ===================== TEXTURA DE CARTEIRA ===================== */
+/* Couro: um "grão" (ruído) bem fraco por cima da cor. Vale pra todo cartão bg-couro. */
+.bg-couro { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1  0 0 0 0 .05  0 0 0 0 .02  0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+main section.bg-couro, main form.bg-couro {
+  /* costura: linha tracejada dourada por DENTRO da borda */
+  outline: 2px dashed rgba(212, 166, 74, 0.38);
+  outline-offset: -8px;
+  box-shadow: inset 0 1px 0 rgba(255, 233, 200, 0.07), 0 14px 28px -16px rgba(0, 0, 0, 0.75);
+}
+/* O cartão principal já tem costura na borda: ganha relevo e brilho de couro novo */
+.cartao-principal {
+  position: relative;
+  background-image: radial-gradient(120% 90% at 0% 0%, rgba(241, 208, 138, 0.16), transparent 55%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1  0 0 0 0 .05  0 0 0 0 .02  0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E") !important;
+  box-shadow: inset 0 0 0 6px rgba(43, 26, 18, 0.35), 0 18px 34px -16px rgba(0, 0, 0, 0.8);
+}
+/* Botões com "volume" de botão de verdade */
+.botao-3d { box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18); transition: transform .08s, box-shadow .08s; }
+.botao-3d:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); }
+
+/* ===================== CABEÇALHO ===================== */
+.cabecalho {
+  background-color: #241510;
+  background-image: linear-gradient(180deg, rgba(74, 46, 31, 0.9), rgba(36, 21, 16, 0.95)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1  0 0 0 0 .05  0 0 0 0 .02  0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  border-bottom: 2px dashed rgba(212, 166, 74, 0.45);
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.8);
+}
+/* botão de pressão (aquele "tic" da carteira) nas setas do mês */
+.pressao {
+  width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 30%, #F8E2A8, #D4A64A 55%, #8C6A25);
+  color: #2B1A12; font-weight: 800; box-shadow: 0 2px 0 rgba(0,0,0,.4), inset 0 -2px 3px rgba(0,0,0,.25);
+}
+
+/* ===================== NATAL ===================== */
+.touca { position: absolute; width: 92px; top: -46px; right: -14px; transform: rotate(16deg); filter: drop-shadow(0 6px 6px rgba(0,0,0,.35)); pointer-events: none; }
+.neve { position: fixed; inset: 0; pointer-events: none; z-index: 20; overflow: hidden; }
+.neve span {
+  position: absolute; top: -12px; border-radius: 999px; background: #FFFBF5; opacity: .75;
+  animation-name: cair; animation-timing-function: linear; animation-iteration-count: infinite;
+}
+@keyframes cair {
+  0% { transform: translate(0, -10vh); }
+  50% { transform: translate(var(--balanco), 50vh); }
+  100% { transform: translate(0, 110vh); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neve { display: none; }
+  
+}
+
+/* ===================== MENU DE BAIXO ===================== */
+.menu-couro {
+  background-color: #3A2418;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1  0 0 0 0 .05  0 0 0 0 .02  0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  box-shadow: 0 -10px 24px -10px rgba(0,0,0,.7);
+}
+/* item ativo: o ícone fica dentro de uma moeda dourada */
+.moeda-ativa {
+  background: radial-gradient(circle at 35% 30%, #F8E2A8, #D4A64A 60%, #9A7428);
+  color: #2B1A12 !important; box-shadow: 0 2px 0 rgba(0,0,0,.4), inset 0 -2px 3px rgba(0,0,0,.25);
+}
+
+/* montinho de neve em cima do menu de baixo: um desenho só, irregular, da largura toda */
+.neve-no-menu::before {
+  content: ''; position: absolute; left: 0; right: 0; top: -15px; height: 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 22' preserveAspectRatio='none'%3E%3Cpath d='M0 22 L0 14 Q 23 10 46 13 Q 80 11 113 13 Q 143 8 173 12 Q 188 6 202 12 Q 216 7 229 13 Q 244 11 259 12 Q 285 2 312 12 Q 328 9 345 11 Q 377 1 410 12 Q 442 7 473 13 Q 517 11 561 11 Q 602 9 642 14 Q 659 11 677 13 Q 699 2 722 12 Q 740 5 758 14 Q 792 8 825 13 Q 855 11 885 14 Q 900 10 914 12 Q 949 7 984 12 Q 1006 5 1029 12 L1000 22 Z' fill='%23FFFBF5'/%3E%3Ccircle cx='875' cy='5' r='2.9' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='594' cy='7' r='2.4' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='840' cy='10' r='2.4' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='664' cy='2' r='2.9' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='647' cy='10' r='3.1' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='285' cy='5' r='2.8' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='23' cy='6' r='1.8' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='117' cy='2' r='3.0' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='129' cy='4' r='2.3' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='871' cy='3' r='2.4' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='549' cy='9' r='3.1' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='864' cy='4' r='2.3' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='359' cy='9' r='3.4' fill='%23FFFBF5' opacity='.9'/%3E%3Ccircle cx='151' cy='3' r='2.0' fill='%23FFFBF5' opacity='.9'/%3E%3C/svg%3E") no-repeat; background-size: 100% 100%; pointer-events: none;
+}
+
+/* ===================== O CARTÃO PRINCIPAL VIRA UMA CARTEIRA ===================== */
+/* Cartões e uma nota aparecendo por trás, a aba de couro em cima e o botão de pressão */
+.carteira { margin-top: 22px; }
+.carteira-atras span { position: absolute; top: -16px; height: 44px; border-radius: 9px; z-index: -1; box-shadow: 0 -2px 6px rgba(0,0,0,.35); }
+.carteira-atras .c1 { left: 26px; width: 128px; background: linear-gradient(135deg, #8E5BD0, #5D3596); transform: rotate(-5deg); }
+.carteira-atras .c1::after { content: ''; position: absolute; left: 14px; top: 9px; width: 18px; height: 13px; border-radius: 3px; background: linear-gradient(135deg, #F8E2A8, #C9A04A); }
+.carteira-atras .c2 { left: 82px; width: 120px; top: -11px; background: linear-gradient(135deg, #E8C77A, #B98B33); transform: rotate(3deg); }
+.carteira-atras .c3 { left: 170px; width: 132px; top: -13px; background: #6E9E68; transform: rotate(-2deg);
+  background-image: linear-gradient(90deg, transparent 0 10px, rgba(255,255,255,.25) 10px 12px, transparent 12px), radial-gradient(circle at 50% 40%, rgba(255,255,255,.35) 0 7px, transparent 8px); }
+.carteira-aba {
+  position: absolute; left: -2px; right: -2px; top: -2px; height: 38px; pointer-events: none;
+  background-color: #3B2317; background-image: linear-gradient(180deg, rgba(255,233,200,.07), transparent);
+  border: 2px dashed rgba(212,166,74,.55); border-top-left-radius: 24px; border-top-right-radius: 24px;
+  border-bottom-left-radius: 50% 14px; border-bottom-right-radius: 50% 14px;
+  box-shadow: 0 6px 10px -6px rgba(0,0,0,.7);
+}
+.carteira-aba .botao-pressao {
+  position: absolute; left: 50%; bottom: -10px; width: 22px; height: 22px; margin-left: -11px; border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #F8E2A8, #D4A64A 55%, #8C6A25); box-shadow: 0 2px 0 rgba(0,0,0,.45), inset 0 -2px 3px rgba(0,0,0,.3);
+}

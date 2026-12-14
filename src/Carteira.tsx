@@ -15,6 +15,8 @@ import Menu from './componentes/Menu'
 import Tutorial from './componentes/Tutorial'
 import FechamentoDoMes from './componentes/FechamentoDoMes'
 import Editar, { type Alcance, type Campos } from './componentes/Editar'
+import { Neve } from './componentes/Natal'
+import { ehNatal } from './lib/natal'
 import Inicio from './paginas/Inicio'
 import Gastos, { type Compra } from './paginas/Gastos'
 import Entradas from './paginas/Entradas'
@@ -504,27 +506,42 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     ehMesAtual && !tutorial && !convite && !fechamentoAdiado && fimDoMesPassado.comecou &&
     Math.abs(fimDoMesPassado.saldo) >= 0.01 && !carteira.fechamentos.some(f => f.mes === mesPassado)
   const par = carteira.membros.find(m => m.usuarioId !== usuario.id)
+  const natal = ehNatal()
 
   return (
     <div className="min-h-screen pb-28">
-      <header className="max-w-md mx-auto px-4 pt-6 pb-4">
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-extrabold">
-            Mone<span className="text-dourado">das</span>
-          </h1>
-          <span className="text-xs text-creme/50">{par ? `você + ${par.nome || 'seu par'} 💑` : 'sua carteira'}</span>
-        </div>
-        {/* Seletor de mês: ‹ Dezembro de 2026 › */}
-        <div className="flex items-center justify-between mt-4 bg-couro rounded-2xl px-2 py-2">
-          <button onClick={() => trocarMes(-1)} className="px-3 text-xl text-dourado" aria-label="Mês anterior">‹</button>
-          <span className="font-bold">{nomeDoMes(mes)}</span>
-          <button onClick={() => trocarMes(1)} className="px-3 text-xl text-dourado" aria-label="Próximo mês">›</button>
+      <header className="cabecalho mb-5">
+        <div className="max-w-md mx-auto px-4 pt-5 pb-4">
+          {/* Linha de cima: carteira + nome do app e quem usa */}
+          <div className="flex items-center gap-3">
+            <img src="/icone.svg" alt="" className="w-11 h-11 drop-shadow" />
+            <div className="flex-1 min-w-0">
+              <h1 className="text-2xl font-extrabold leading-none">
+                Mone<span className="text-dourado">das</span>
+              </h1>
+              <p className="text-xs text-creme/60 mt-1 truncate">
+                {saudacao()}, {usuario.nome.split(' ')[0]} {natal ? '🎄' : '👋'}
+              </p>
+            </div>
+            <span className="text-xs bg-couro-escuro/70 border border-dourado/40 rounded-full px-3 py-1 text-creme/80 shrink-0">
+              {par ? `você + ${par.nome.split(' ')[0] || 'seu par'} 💑` : 'sua carteira'}
+            </span>
+          </div>
+          {/* Seletor de mês: uma alça de couro com botões de pressão */}
+          <div className="flex items-center justify-between mt-4 bg-couro rounded-full px-1.5 py-1.5 border border-dourado/30">
+            <button onClick={() => trocarMes(-1)} className="pressao" aria-label="Mês anterior">‹</button>
+            <span className="font-bold text-lg">{nomeDoMes(mes)}</span>
+            <button onClick={() => trocarMes(1)} className="pressao" aria-label="Próximo mês">›</button>
+          </div>
         </div>
       </header>
+
+      {natal && <Neve />}
 
       <main className="max-w-md mx-auto px-4">
         {tela === 'inicio' && (
           <Inicio
+            natal={natal}
             resumo={resumo}
             gastosDoMes={gastosDoMes}
             categorias={carteira.categorias}
@@ -579,7 +596,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
         )}
       </main>
 
-      <Menu tela={tela} irPara={irPara} destaque={destaque} />
+      <Menu tela={tela} irPara={irPara} destaque={destaque} natal={natal} />
 
       {/* Aviso que some sozinho */}
       {aviso && (
@@ -698,4 +715,10 @@ async function trazerGastosAntigos(carteira: TipoCarteira) {
   )
   esquecerDadosAntigos()
   return antigos.gastos.length
+}
+
+// "Bom dia" / "Boa tarde" / "Boa noite" conforme a hora
+function saudacao() {
+  const hora = new Date().getHours()
+  return hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite'
 }
