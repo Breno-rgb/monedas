@@ -39,7 +39,7 @@ export type Servico = {
 
   anotar(carteiraId: string, novos: NovoGasto[]): Promise<Gasto[]>
   apagarGastos(ids: string[]): Promise<void>
-  pararGasto(id: string, aPartirDe: string): Promise<void> // fixo: para de entrar a partir desse mês
+  pararGasto(id: string, aPartirDe: string | null): Promise<void> // fixo: para de entrar a partir desse mês
   editarGastos(ids: string[], mudanca: MudancaGasto): Promise<void>
   marcarPago(id: string, pagoEm: string[]): Promise<void> // pagoEm = lista nova de meses com ✓
   editarEntrada(id: string, mudanca: MudancaEntrada): Promise<void>
@@ -51,7 +51,7 @@ export type Servico = {
 
   anotarEntrada(carteiraId: string, nova: NovaEntrada): Promise<Entrada>
   apagarEntrada(id: string): Promise<void>
-  pararEntrada(id: string, aPartirDe: string): Promise<void> // fixa: para de entrar a partir desse mês
+  pararEntrada(id: string, aPartirDe: string | null): Promise<void> // fixa: para de entrar a partir desse mês
   fecharMes(carteiraId: string, mes: string, guardado: number): Promise<void> // resposta do pop-up
 
   criarConvite(carteiraId: string): Promise<string>

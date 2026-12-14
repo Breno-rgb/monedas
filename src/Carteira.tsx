@@ -38,6 +38,7 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
   const [tutorial, setTutorial] = useState(false)
   const [destaque, setDestaque] = useState<Tela | null>(null) // botão aceso no menu durante o tutorial
   const [aviso, setAviso] = useState('') // mensagem que aparece em cima e some sozinha
+  const [desfazer, setDesfazer] = useState<(() => Promise<void>) | null>(null) // botão "Desfazer" do aviso
   const [convite, setConvite] = useState<string | null>(null) // código de convite esperando resposta
   const [fechamentoAdiado, setFechamentoAdiado] = useState(false) // apertou "Depois" no pop-up de fim de mês
   // O que está aberto na janela de editar (um gasto ou uma entrada)
@@ -125,11 +126,32 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
 
   // ---------- AVISO que some sozinho ----------
   const relogioAviso = useRef<ReturnType<typeof setTimeout>>(undefined)
-  function mostrarAviso(texto: string) {
+  // desfazer (opcional): mostra o botão "Desfazer" e o aviso fica mais tempo na tela
+  function mostrarAviso(texto: string, acaoDesfazer?: () => Promise<void>) {
     setAviso(texto)
+    setDesfazer(() => acaoDesfazer ?? null)
     clearTimeout(relogioAviso.current)
-    relogioAviso.current = setTimeout(() => setAviso(''), 3500)
+    relogioAviso.current = setTimeout(() => {
+      setAviso('')
+      setDesfazer(null)
+    }, acaoDesfazer ? 8000 : 3500)
   }
+
+  async function clicouDesfazer() {
+    const acao = desfazer
+    setAviso('')
+    setDesfazer(null)
+    if (!acao) return
+    try {
+      await acao()
+      tocar('anotar')
+      await recarregar()
+      mostrarAviso('Desfeito ✓')
+    } catch (falha) {
+      mostrarAviso((falha as Error).message)
+    }
+  }
+
 
   // ---------- TUTORIAL ----------
   function abrirTutorial() {
@@ -202,29 +224,63 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     return categoriaId
   }
 
-  // todos = true: todas as parcelas / o fixo de todos os meses. false: só esta parcela / fixo para a partir deste mês
+  // Apagar um gasto. todos = true: todas as parcelas / o fixo de TODOS os meses.
+  // todos = false: só esta parcela / fixo só a partir deste mês (os meses de antes ficam).
+  // Sempre aparece "Desfazer" no aviso, por alguns segundos.
   async function apagar(gasto: GastoNoMes, todos: boolean) {
     if (!carteira) return
     tocar('apagar')
-    // Fixo que começou ANTES deste mês e a pessoa quer só parar: marca o mês em que para
-    if (gasto.fixo && !todos && mesDe(gasto.data) < mes) {
-      setCarteira({ ...carteira, gastos: carteira.gastos.map(g => (g.id === gasto.id ? { ...g, paraEm: mes } : g)) })
-      try {
-        await dados.pararGasto(gasto.id, mes)
-      } catch (falha) {
-        mostrarAviso((falha as Error).message)
-        recarregar()
-      }
-      return
-    }
-    const ids = todos && gasto.grupo ? carteira.gastos.filter(g => g.grupo === gasto.grupo).map(g => g.id) : [gasto.id]
-    setCarteira({ ...carteira, gastos: carteira.gastos.filter(g => !ids.includes(g.id)) })
+    const original = carteira.gastos.find(g => g.id === gasto.id) ?? gasto
     try {
+      if (gasto.fixo && !todos) {
+        if (mesDe(original.data) < mes) {
+          // Começou antes: para neste mês
+          setCarteira({ ...carteira, gastos: carteira.gastos.map(g => (g.id === gasto.id ? { ...g, paraEm: mes } : g)) })
+          await dados.pararGasto(gasto.id, mes)
+        } else {
+          // Este é o 1º mês dele: tira só deste mês = passa a começar no mês seguinte
+          await dados.editarGastos([gasto.id], { data: somarMeses(original.data, 1) })
+          await dados.marcarPago(gasto.id, original.pagoEm.filter(m => m !== mes))
+          await recarregar()
+        }
+        const nomeMes = nomeDoMes(mes).split(' ')[0].toLowerCase()
+        mostrarAviso(mesDe(original.data) < mes ? `${gasto.descricao} parou a partir de ${nomeMes}` : `${gasto.descricao} saiu de ${nomeMes}`, async () => {
+          await dados.editarGastos([gasto.id], { data: original.data })
+          await dados.pararGasto(gasto.id, original.paraEm)
+          await dados.marcarPago(gasto.id, original.pagoEm)
+        })
+        return
+      }
+      const removidos = todos && gasto.grupo ? carteira.gastos.filter(g => g.grupo === gasto.grupo) : [original]
+      const ids = removidos.map(g => g.id)
+      setCarteira({ ...carteira, gastos: carteira.gastos.filter(g => !ids.includes(g.id)) })
       await dados.apagarGastos(ids)
+      mostrarAviso(removidos.length > 1 ? `${removidos.length} parcelas apagadas` : `${gasto.descricao} apagado`, () => recolocarGastos(removidos))
     } catch (falha) {
       mostrarAviso((falha as Error).message)
       recarregar()
     }
+  }
+
+  // "Desfazer" de um apagar: anota de novo, igualzinho (com os ✓ e o mês em que parava)
+  async function recolocarGastos(removidos: Gasto[]) {
+    if (!carteira) return
+    const criados = await dados.anotar(
+      carteira.id,
+      removidos.map(g => ({
+        descricao: g.descricao, valor: g.valor, categoriaId: g.categoriaId, data: g.data, fixo: g.fixo,
+        venceDia: g.venceDia, grupo: g.grupo, parcela: g.parcela, parcelas: g.parcelas,
+      })),
+    )
+    await Promise.all(
+      criados.map((novo, i) => {
+        const velho = removidos.find(r => r.data === novo.data && r.descricao === novo.descricao && r.parcela === novo.parcela) ?? removidos[i]
+        return Promise.all([
+          velho.pagoEm.length ? dados.marcarPago(novo.id, velho.pagoEm) : null,
+          velho.paraEm ? dados.pararGasto(novo.id, velho.paraEm) : null,
+        ])
+      }),
+    )
   }
 
   async function anotarEntrada(nova: NovaEntrada) {
@@ -235,19 +291,33 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
     if (nova.fixa) mostrarAviso(`${nova.descricao} vai entrar sozinha todo mês 🔁`)
   }
 
-  // Fixa: "parar a partir deste mês" (deTodosOsMeses = false) ou apagar de vez
+  // Entrada: deTodosOsMeses = false → fixa sai só deste mês em diante (os de antes ficam)
   async function apagarEntrada(entrada: EntradaNoMes, deTodosOsMeses: boolean) {
     if (!carteira) return
     tocar('apagar')
-    setCarteira({
-      ...carteira,
-      entradas: deTodosOsMeses
-        ? carteira.entradas.filter(e => e.id !== entrada.id)
-        : carteira.entradas.map(e => (e.id === entrada.id ? { ...e, paraEm: mes } : e)),
-    })
+    const original = carteira.entradas.find(e => e.id === entrada.id) ?? entrada
     try {
-      if (deTodosOsMeses) await dados.apagarEntrada(entrada.id)
-      else await dados.pararEntrada(entrada.id, mes)
+      if (entrada.fixa && !deTodosOsMeses) {
+        if (mesDe(original.data) < mes) {
+          setCarteira({ ...carteira, entradas: carteira.entradas.map(e => (e.id === entrada.id ? { ...e, paraEm: mes } : e)) })
+          await dados.pararEntrada(entrada.id, mes)
+        } else {
+          await dados.editarEntrada(entrada.id, { data: somarMeses(original.data, 1) }) // 1º mês: passa a começar no seguinte
+          await recarregar()
+        }
+        const nomeMes = nomeDoMes(mes).split(' ')[0].toLowerCase()
+        mostrarAviso(mesDe(original.data) < mes ? `${entrada.descricao} parou a partir de ${nomeMes}` : `${entrada.descricao} saiu de ${nomeMes}`, async () => {
+          await dados.editarEntrada(entrada.id, { data: original.data })
+          await dados.pararEntrada(entrada.id, original.paraEm)
+        })
+        return
+      }
+      setCarteira({ ...carteira, entradas: carteira.entradas.filter(e => e.id !== entrada.id) })
+      await dados.apagarEntrada(entrada.id)
+      mostrarAviso(`${entrada.descricao} apagada`, async () => {
+        const nova = await dados.anotarEntrada(carteira.id, { descricao: original.descricao, valor: original.valor, data: original.data, fixa: original.fixa })
+        if (original.paraEm) await dados.pararEntrada(nova.id, original.paraEm)
+      })
     } catch (falha) {
       mostrarAviso((falha as Error).message)
       recarregar()
@@ -349,7 +419,11 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
       const destino = mudarMes(mes, meses)
       setMes(destino)
       tocar('trocar-tela')
-      mostrarAviso(`Tudo movido pra ${nomeDoMes(destino).toLowerCase()} 📦`)
+      const entradasMovidas = comEntradas ? entradaIds : []
+      mostrarAviso(`Movido pra ${nomeDoMes(destino).split(' ')[0].toLowerCase()} 📦`, async () => {
+        await dados.moverMeses(gastoIds, entradasMovidas, -meses)
+        setMes(mudarMes(destino, -meses))
+      })
     } catch (falha) {
       mostrarAviso((falha as Error).message)
     }
@@ -509,8 +583,13 @@ export default function Carteira({ usuario, quemConvidou, recado }: Props) {
 
       {/* Aviso que some sozinho */}
       {aviso && (
-        <div role="status" className="entra-de-cima fixed top-4 inset-x-4 z-50 max-w-md mx-auto bg-dourado text-couro-escuro font-bold rounded-2xl px-4 py-3 shadow-xl text-center">
-          {aviso}
+        <div role="status" className="entra-de-cima fixed top-4 inset-x-4 z-50 max-w-md mx-auto bg-dourado text-couro-escuro font-bold rounded-2xl px-4 py-3 shadow-xl flex items-center gap-3">
+          <span className="flex-1 text-center">{aviso}</span>
+          {desfazer && (
+            <button onClick={clicouDesfazer} className="bg-couro-escuro text-dourado-claro rounded-xl px-3 py-1.5 shrink-0">
+              Desfazer
+            </button>
+          )}
         </div>
       )}
 

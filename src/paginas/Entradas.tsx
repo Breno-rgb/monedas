@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Membro, NovaEntrada } from '../lib/tipos'
 import type { EntradaNoMes } from '../lib/saldo'
 import { paraNumero, reais } from '../lib/dinheiro'
-import { dataCurta, hoje, mesDe } from '../lib/datas'
+import { dataCurta, hoje, mesDe, mudarMes, nomeDoMes } from '../lib/datas'
 
 // Tela de entradas: anotar quanto dinheiro entrou (salário, freela, Pix...) e a lista do mês.
 
@@ -52,8 +52,8 @@ export default function Entradas({ entradasDoMes, mes, membros, meuId, onAnotar,
   }
 
   function clicouApagar(e: EntradaNoMes) {
-    // Fixa que começou ANTES deste mês: pergunta se para daqui pra frente ou apaga tudo
-    if (e.fixa && mesDe(e.data) < mes) setPerguntandoId(e.id)
+    // Fixa: SEMPRE pergunta (só deste mês em diante, ou de todos?)
+    if (e.fixa) setPerguntandoId(e.id)
     else onApagar(e, true)
   }
 
@@ -112,12 +112,14 @@ export default function Entradas({ entradasDoMes, mes, membros, meuId, onAnotar,
 
               {perguntandoId === e.id && (
                 <div className="flex flex-wrap gap-2 mt-3 text-sm">
-                  <span className="w-full text-creme/70">Essa entrada é de todo mês. O que fazer?</span>
+                  <span className="w-full text-creme/70">Essa entrada é de todo mês. Tirar de quais meses?</span>
                   <button onClick={() => { onApagar(e, false); setPerguntandoId(null) }} className="bg-couro-claro rounded-lg px-3 py-2 font-bold">
-                    Parar a partir deste mês
+                    {mesDe(e.data) === mes
+                      ? `Só de ${nomeDoMes(mes).split(' ')[0].toLowerCase()} (continua em ${nomeDoMes(mudarMes(mes, 1)).split(' ')[0].toLowerCase()})`
+                      : `De ${nomeDoMes(mes).split(' ')[0].toLowerCase()} em diante (os meses de antes ficam)`}
                   </button>
                   <button onClick={() => { onApagar(e, true); setPerguntandoId(null) }} className="bg-perigo/80 rounded-lg px-3 py-2 font-bold">
-                    Apagar de todos os meses
+                    De todos os meses, até os passados
                   </button>
                   <button onClick={() => setPerguntandoId(null)} className="px-3 py-2 text-creme/60">
                     Cancelar

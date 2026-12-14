@@ -100,8 +100,8 @@ export default function Gastos(props: Props) {
   }
 
   function clicouApagar(gasto: GastoNoMes) {
-    // Parcelado, ou fixo que começou antes deste mês: pergunta o que fazer
-    if (gasto.grupo || (gasto.fixo && mesDe(gasto.data) < mes)) setPerguntandoId(gasto.id)
+    // Parcelado ou fixo: SEMPRE pergunta (só este mês ou todos?)
+    if (gasto.grupo || gasto.fixo) setPerguntandoId(gasto.id)
     else onApagar(gasto, true)
   }
 
@@ -259,12 +259,16 @@ export default function Gastos(props: Props) {
                 {/* Parcelado: só esta parcela ou todas? Fixo: parar daqui pra frente ou apagar de todos os meses? */}
                 {perguntandoId === gasto.id && (
                   <div className="flex flex-wrap gap-2 mt-3 text-sm">
-                    <span className="w-full text-creme/70">{gasto.fixo ? 'Esse gasto é de todo mês. O que fazer?' : 'Apagar:'}</span>
+                    <span className="w-full text-creme/70">{gasto.fixo ? 'Esse gasto é de todo mês. Tirar de quais meses?' : 'Apagar:'}</span>
                     <button onClick={() => { onApagar(gasto, false); setPerguntandoId(null) }} className="bg-couro-claro rounded-lg px-3 py-2 font-bold">
-                      {gasto.fixo ? 'Parar a partir deste mês' : 'Só esta parcela'}
+                      {!gasto.fixo
+                        ? 'Só esta parcela'
+                        : mesDe(gasto.data) === mes
+                          ? `Só de ${nomeDoMes(mes).split(' ')[0].toLowerCase()} (continua em ${nomeDoMes(mudarMes(mes, 1)).split(' ')[0].toLowerCase()})`
+                          : `De ${nomeDoMes(mes).split(' ')[0].toLowerCase()} em diante (os meses de antes ficam)`}
                     </button>
                     <button onClick={() => { onApagar(gasto, true); setPerguntandoId(null) }} className="bg-perigo/80 rounded-lg px-3 py-2 font-bold">
-                      {gasto.fixo ? 'Apagar de todos os meses' : `Todas as ${gasto.parcelas}`}
+                      {gasto.fixo ? 'De todos os meses, até os passados' : `Todas as ${gasto.parcelas}`}
                     </button>
                     <button onClick={() => setPerguntandoId(null)} className="px-3 py-2 text-creme/60">
                       Cancelar
